@@ -39,6 +39,16 @@ Map<String, Set<String>> rapikanCentang(
   };
 }
 
+/// SharedPreferences bisa menolak menulis tanpa melempar error, cukup
+/// mengembalikan false. Kalau itu dibiarkan, layar terlihat tersimpan padahal
+/// hilang begitu app ditutup.
+class GagalMenyimpanJadwal implements Exception {
+  const GagalMenyimpanJadwal();
+
+  @override
+  String toString() => 'Pilihan jadwal gagal disimpan di HP ini';
+}
+
 /// Penyimpanan lokal jadwal mingguan.
 ///
 /// Sengaja di perangkat, bukan tabel Supabase. Isinya cuma pilihan program dan
@@ -68,10 +78,11 @@ class JadwalMingguanStore {
 
   Future<void> simpanPilihan(String userId, PilihanJadwal pilihan) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    final ok = await prefs.setString(
       _kunciPilihan(userId),
       '${pilihan.program.key}|${pilihan.alat.key}',
     );
+    if (!ok) throw const GagalMenyimpanJadwal();
   }
 
   Future<Map<String, Set<String>>> bacaCentang(String userId) async {
@@ -92,10 +103,11 @@ class JadwalMingguanStore {
 
   Future<void> simpanCentang(String userId, Map<String, Set<String>> centang) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    final ok = await prefs.setString(
       _kunciCentang(userId),
       jsonEncode({for (final e in centang.entries) e.key: e.value.toList()}),
     );
+    if (!ok) throw const GagalMenyimpanJadwal();
   }
 }
 
@@ -116,8 +128,24 @@ class PilihanJadwalController extends AsyncNotifier<PilihanJadwal?> {
   Future<void> pilih(PilihanJadwal pilihan) async {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
-    state = AsyncData(pilihan);
     await ref.read(jadwalMingguanStoreProvider).simpanPilihan(user.id, pilihan);
+    state = AsyncData(pilihan);
+  }
+
+  Future<void> _antrean = Future.value();
+
+  /// Ganti program atau alat dari pilihan yang paling baru, bukan dari salinan
+  /// yang dipegang layar. Penggantian diantrekan, jadi dua ketukan cepat
+  /// (program lalu alat) dua-duanya tersimpan.
+  Future<void> ganti({ProgramJadwal? program, AlatJadwal? alat}) {
+    final giliran = _antrean.then((_) async {
+      final sekarang = await future;
+      if (sekarang == null) return;
+      await pilih(sekarang.copyWith(program: program, alat: alat));
+    });
+    // Satu penggantian yang gagal jangan sampai menyumbat yang berikutnya.
+    _antrean = giliran.catchError((_) {});
+    return giliran;
   }
 }
 
@@ -132,34 +160,31 @@ class CentangJadwalController extends AsyncNotifier<Map<String, Set<String>>> {
   Future<Map<String, Set<String>>> build() async {
     final user = ref.watch(currentUserProvider);
     if (user == null) return {};
-    return ref.watch(jadwalMingguanStoreProvider).bacaCentang(user.id);
+    final isi = await ref.watch(jadwalMingguanStoreProvider).bacaCentang(user.id);
+    return rapikanCentang(isi, DateTime.now());
   }
 
-  Set<String> pada(DateTime tanggal) =>
-      state.value?[kunciTanggal(tanggal)] ?? const {};
+  Future<void> ubah(DateTime tanggal, String kunci, bool selesai) =>
+      _ubahIsi(tanggal, (isi) => selesai ? isi.add(kunci) : isi.remove(kunci));
 
-  Future<void> ubah(DateTime tanggal, String kunci, bool selesai) {
-    final isi = {...pada(tanggal)};
-    selesai ? isi.add(kunci) : isi.remove(kunci);
-    return _simpan(tanggal, isi);
-  }
+  Future<void> tandaiSemua(DateTime tanggal, Iterable<String> kunci, bool selesai) =>
+      _ubahIsi(tanggal, (isi) => selesai ? isi.addAll(kunci) : isi.removeAll(kunci));
 
-  Future<void> tandaiSemua(DateTime tanggal, Iterable<String> kunci, bool selesai) {
-    final isi = {...pada(tanggal)};
-    selesai ? isi.addAll(kunci) : isi.removeAll(kunci);
-    return _simpan(tanggal, isi);
-  }
-
-  Future<void> _simpan(DateTime tanggal, Set<String> isi) async {
+  Future<void> _ubahIsi(DateTime tanggal, void Function(Set<String>) ubahan) async {
     final user = ref.read(currentUserProvider);
     if (user == null) return;
 
-    final baru = rapikanCentang(
-      {...?state.value, kunciTanggal(tanggal): isi},
-      DateTime.now(),
-    );
-    state = AsyncData(baru);
+    // Tunggu bacaan milik akun yang sedang masuk. Memakai state.value saat
+    // masih memuat bisa menyimpan peta kosong, atau peta akun sebelumnya,
+    // di atas centang yang sudah ada.
+    final lama = await future;
+    final kunciHari = kunciTanggal(tanggal);
+    final isi = {...?lama[kunciHari]};
+    ubahan(isi);
+
+    final baru = rapikanCentang({...lama, kunciHari: isi}, DateTime.now());
     await ref.read(jadwalMingguanStoreProvider).simpanCentang(user.id, baru);
+    state = AsyncData(baru);
   }
 }
 

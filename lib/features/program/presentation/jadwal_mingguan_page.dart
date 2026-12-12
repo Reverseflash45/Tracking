@@ -26,12 +26,31 @@ class JadwalMingguanPage extends ConsumerStatefulWidget {
 }
 
 class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
-  /// Hari yang sedang dibuka, 1 sampai 7. Awalnya hari ini.
-  int _hari = DateTime.now().weekday;
+  /// Hari yang dibuka lewat strip minggu. Null berarti ikut hari ini, jadi
+  /// begitu lewat tengah malam yang terbuka ikut pindah.
+  int? _hariDipilih;
+
+  late final AppLifecycleListener _siklus;
 
   /// Pilihan yang sedang dilihat sebelum disimpan pertama kali.
   ProgramJadwal _programDraf = ProgramJadwal.cowok;
   AlatJadwal _alatDraf = AlatJadwal.tanpaAlat;
+
+  @override
+  void initState() {
+    super.initState();
+    // Halaman yang dibiarkan terbuka semalaman harus menghitung ulang tanggal
+    // saat app dibuka lagi, supaya centang tidak masuk ke hari kemarin.
+    _siklus = AppLifecycleListener(
+      onResume: () => setState(() => _hariDipilih = null),
+    );
+  }
+
+  @override
+  void dispose() {
+    _siklus.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -66,7 +85,8 @@ class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
     final hariBergerak = minggu.where((h) => h.gerakan.isNotEmpty).toList();
     final hariTuntas = hariBergerak.where(tuntas).length;
 
-    final dibuka = minggu[_hari - 1];
+    final hariDibuka = _hariDipilih ?? hariIni.weekday;
+    final dibuka = minggu[hariDibuka - 1];
 
     return Scaffold(
       body: ListView(
@@ -137,9 +157,12 @@ class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
                 if (tersimpan == null) ...[
                   const SizedBox(height: AppSpacing.md),
                   FilledButton.icon(
-                    onPressed: () => ref
-                        .read(pilihanJadwalProvider.notifier)
-                        .pilih(PilihanJadwal(program: program, alat: alat)),
+                    onPressed: () => simpanAtauKabari(
+                      context,
+                      ref
+                          .read(pilihanJadwalProvider.notifier)
+                          .pilih(PilihanJadwal(program: program, alat: alat)),
+                    ),
                     style: FilledButton.styleFrom(
                       backgroundColor: _color,
                       padding: const EdgeInsets.symmetric(vertical: 14),
@@ -155,9 +178,9 @@ class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
                   minggu: minggu,
                   senin: senin,
                   hariIni: hariIni.weekday,
-                  dibuka: _hari,
+                  dibuka: hariDibuka,
                   tuntas: tuntas,
-                  onPilih: (w) => setState(() => _hari = w),
+                  onPilih: (w) => setState(() => _hariDipilih = w),
                 ),
                 const SizedBox(height: AppSpacing.md),
 
@@ -201,9 +224,21 @@ class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
       });
       return;
     }
-    ref
-        .read(pilihanJadwalProvider.notifier)
-        .pilih(tersimpan.copyWith(program: program, alat: alat));
+    simpanAtauKabari(
+      context,
+      ref.read(pilihanJadwalProvider.notifier).ganti(program: program, alat: alat),
+    );
+  }
+}
+
+/// Simpanan yang gagal harus kelihatan. Tanpa ini layarnya diam saja dan
+/// kamu baru sadar centangnya hilang besok.
+Future<void> simpanAtauKabari(BuildContext context, Future<void> simpan) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    await simpan;
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
   }
 }
 
@@ -411,7 +446,10 @@ class _KartuHari extends ConsumerWidget {
                 CheckboxListTile(
                   value: centang.contains(kunci[i]),
                   onChanged: bisaDicentang
-                      ? (v) => controller.ubah(tanggal, kunci[i], v ?? false)
+                      ? (v) => simpanAtauKabari(
+                            context,
+                            controller.ubah(tanggal, kunci[i], v ?? false),
+                          )
                       : null,
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -426,7 +464,10 @@ class _KartuHari extends ConsumerWidget {
               const SizedBox(height: AppSpacing.sm),
               if (bisaDicentang)
                 OutlinedButton.icon(
-                  onPressed: () => controller.tandaiSemua(tanggal, kunci, !semuaSelesai),
+                  onPressed: () => simpanAtauKabari(
+                    context,
+                    controller.tandaiSemua(tanggal, kunci, !semuaSelesai),
+                  ),
                   style: OutlinedButton.styleFrom(foregroundColor: _color),
                   icon: Icon(semuaSelesai ? Icons.undo : Icons.done_all),
                   label: Text(semuaSelesai ? 'Batalkan semua' : 'Tandai selesai semua'),

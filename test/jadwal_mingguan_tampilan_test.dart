@@ -69,6 +69,17 @@ void main() {
         );
         expect(galat, isNull);
         expect(find.text('Pakai jadwal ini'), findsNothing);
+
+        // Halaman yang kosong tidak boleh ikut lolos: kartu hari ini harus
+        // berisi judul hari dan gerakannya, atau pesan libur di hari Minggu.
+        final hari = jadwalHari(program, AlatJadwal.gym, DateTime.now());
+        expect(find.text(hari.judul), findsWidgets);
+        if (hari.gerakan.isEmpty) {
+          expect(find.textContaining('Libur penuh'), findsOneWidget);
+        } else {
+          expect(find.text(hari.gerakan.first.nama), findsOneWidget);
+          expect(find.byType(CheckboxListTile), findsNWidgets(hari.gerakan.length));
+        }
       });
     }
   }

@@ -1,7 +1,32 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show User;
+import 'package:tracking/core/supabase/supabase_client_provider.dart';
 import 'package:tracking/features/program/data/jadwal_mingguan_store.dart';
 import 'package:tracking/features/program/domain/jadwal_mingguan.dart';
+
+/// Store yang menolak menulis, meniru SharedPreferences yang mengembalikan
+/// false.
+class _StoreMenolak extends JadwalMingguanStore {
+  const _StoreMenolak();
+
+  @override
+  Future<void> simpanCentang(String userId, Map<String, Set<String>> centang) async =>
+      throw const GagalMenyimpanJadwal();
+
+  @override
+  Future<void> simpanPilihan(String userId, PilihanJadwal pilihan) async =>
+      throw const GagalMenyimpanJadwal();
+}
+
+const _user = User(
+  id: 'u1',
+  appMetadata: {},
+  userMetadata: {},
+  aud: 'authenticated',
+  createdAt: '2026-01-01T00:00:00Z',
+);
 
 void main() {
   group('isi jadwal', () {
@@ -145,6 +170,57 @@ void main() {
       const store = JadwalMingguanStore();
       expect(await store.bacaPilihan('u1'), isNull);
       expect(await store.bacaCentang('u1'), isEmpty);
+    });
+  });
+
+  group('controller', () {
+    setUp(() => SharedPreferences.setMockInitialValues({}));
+
+    ProviderContainer wadah({JadwalMingguanStore store = const JadwalMingguanStore()}) {
+      final c = ProviderContainer(overrides: [
+        currentUserProvider.overrideWithValue(_user),
+        jadwalMingguanStoreProvider.overrideWithValue(store),
+      ]);
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    test('dua ganti beruntun tidak saling menimpa', () async {
+      final c = wadah();
+      final n = c.read(pilihanJadwalProvider.notifier);
+      await n.pilih(const PilihanJadwal(program: ProgramJadwal.cowok, alat: AlatJadwal.tanpaAlat));
+
+      await Future.wait([
+        n.ganti(program: ProgramJadwal.cewek),
+        n.ganti(alat: AlatJadwal.gym),
+      ]);
+      final hasil = c.read(pilihanJadwalProvider).value!;
+      expect(hasil.program, ProgramJadwal.cewek);
+      expect(hasil.alat, AlatJadwal.gym);
+    });
+
+    test('centang tidak berubah kalau gagal disimpan', () async {
+      final c = wadah(store: const _StoreMenolak());
+      await c.read(centangJadwalProvider.future);
+      final n = c.read(centangJadwalProvider.notifier);
+
+      await expectLater(
+        n.ubah(DateTime(2026, 12, 12), 'x', true),
+        throwsA(isA<GagalMenyimpanJadwal>()),
+      );
+      expect(c.read(centangJadwalProvider).value, isEmpty);
+    });
+
+    test('centang yang tersimpan sebelum dibaca tidak tertimpa', () async {
+      final tanggal = DateTime.now();
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_centang_u1': '{"${kunciTanggal(tanggal)}":["lama"]}',
+      });
+      final c = wadah();
+
+      // Langsung mengubah tanpa menunggu bacaan pertama selesai.
+      await c.read(centangJadwalProvider.notifier).ubah(tanggal, 'baru', true);
+      expect(c.read(centangJadwalProvider).value?[kunciTanggal(tanggal)], {'lama', 'baru'});
     });
   });
 }

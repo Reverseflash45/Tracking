@@ -29,7 +29,7 @@ enum ProgramJadwal {
 
 enum AlatJadwal {
   tanpaAlat('tanpa_alat', 'Tanpa alat', 'Cukup lantai, tembok, dan handuk'),
-  dumbbell('dumbbell', 'Dumbbell', 'Sepasang dumbbell, plus band kalau ada'),
+  dumbbell('dumbbell', 'Dumbbell', 'Sepasang dumbbell dan satu resistance band'),
   gym('gym', 'Gym', 'Barbell, cable, dan mesin');
 
   const AlatJadwal(this.key, this.label, this.keterangan);
