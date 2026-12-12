@@ -145,6 +145,22 @@ void main() {
     expect(teks, contains('40 kg'));
   });
 
+  test('review mingguan tidak memuat gerakan yang terakhir dilakukan lebih dari 4 minggu lalu', () {
+    final gerakan = minggu.first.gerakan;
+    final teks = konteksReviewMingguan(
+      program: ProgramJadwal.cowok,
+      alat: AlatJadwal.gym,
+      centang: const {},
+      sesi: [
+        _sesi('lama', DateTime(2026, 9, 1), [_beban(gerakan[0].nama, 30, 8)]),
+        _sesi('baru', DateTime(2026, 12, 10), [_beban(gerakan[1].nama, 20, 10)]),
+      ],
+      now: DateTime(2026, 12, 15, 9),
+    );
+    expect(teks, isNot(contains('- ${gerakan[0].nama}:')));
+    expect(teks, contains('- ${gerakan[1].nama}:'));
+  });
+
   group('widget workout', () {
     test('tanpa program terpilih isinya kosong', () {
       expect(dataWidgetWorkout(pilihan: null, centang: const {}, now: DateTime(2026, 12, 14)), '{}');

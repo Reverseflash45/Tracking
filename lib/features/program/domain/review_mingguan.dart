@@ -57,6 +57,9 @@ String konteksReviewMingguan({
 
   final baris = <String>[];
   for (final nama in namaGerakan) {
+    // Hanya gerakan yang dilakukan 4 minggu terakhir, tapi rekor dan saran
+    // tetap dihitung dari seluruh riwayat.
+    if (catatanGerakan(nama, terbaru) == null) continue;
     final c = catatanGerakan(nama, sesi);
     if (c == null) continue;
     final saran = suggestOverload(nama, sesi);
