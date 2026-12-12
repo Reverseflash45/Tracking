@@ -46,6 +46,7 @@ import '../../features/nutrition/presentation/food_form_sheet.dart';
 import '../../features/nutrition/presentation/food_photo_page.dart';
 import '../../features/nutrition/presentation/nutrition_page.dart';
 import '../../features/program/presentation/bulk_program_page.dart';
+import '../../features/program/presentation/jadwal_mingguan_page.dart';
 import '../../features/progress/presentation/progress_dashboard_page.dart';
 import '../../features/dashboard/presentation/dashboard_page.dart';
 import '../../features/profile/presentation/cadangan_page.dart';
@@ -286,6 +287,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   // sudah ada di sana: template, rest timer, saran overload.
                   path: 'program',
                   builder: (context, state) => const BulkProgramPage(),
+                ),
+                GoRoute(
+                  path: 'jadwal',
+                  builder: (context, state) => const JadwalMingguanPage(),
                 ),
                 GoRoute(
                   path: 'muscle',

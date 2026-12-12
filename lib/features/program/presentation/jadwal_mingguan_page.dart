@@ -1,0 +1,447 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
+
+import '../../../core/theme/app_colors.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/hero_header.dart';
+import '../../../core/widgets/section_header.dart';
+import '../data/jadwal_mingguan_store.dart';
+import '../domain/jadwal_mingguan.dart';
+
+const _color = AppColors.workout;
+final _tanggalPendek = DateFormat('d MMM', 'id_ID');
+
+/// Jadwal latihan dengan hari yang tetap, Senin sampai Minggu.
+///
+/// Halaman ini cuma jawaban untuk "hari ini latihan apa". Centangnya penanda
+/// harian, bukan catatan latihan. Beban dan rep tetap dicatat lewat tombol
+/// Workout supaya Riwayat, streak, dan saran naik beban ikut terisi.
+class JadwalMingguanPage extends ConsumerStatefulWidget {
+  const JadwalMingguanPage({super.key});
+
+  @override
+  ConsumerState<JadwalMingguanPage> createState() => _JadwalMingguanPageState();
+}
+
+class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
+  /// Hari yang sedang dibuka, 1 sampai 7. Awalnya hari ini.
+  int _hari = DateTime.now().weekday;
+
+  /// Pilihan yang sedang dilihat sebelum disimpan pertama kali.
+  ProgramJadwal _programDraf = ProgramJadwal.cowok;
+  AlatJadwal _alatDraf = AlatJadwal.tanpaAlat;
+
+  @override
+  Widget build(BuildContext context) {
+    final pilihanAsync = ref.watch(pilihanJadwalProvider);
+    final centangPerTanggal = ref.watch(centangJadwalProvider).value ?? const {};
+
+    if (pilihanAsync.isLoading && !pilihanAsync.hasValue) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final tersimpan = pilihanAsync.value;
+    final program = tersimpan?.program ?? _programDraf;
+    final alat = tersimpan?.alat ?? _alatDraf;
+    final minggu = jadwalMinggu(program, alat);
+
+    final now = DateTime.now();
+    final hariIni = DateTime(now.year, now.month, now.day);
+    final senin = seninMingguIni(hariIni);
+    DateTime tanggalKe(int weekday) => senin.add(Duration(days: weekday - 1));
+
+    Set<String> centangPada(int weekday) =>
+        centangPerTanggal[kunciTanggal(tanggalKe(weekday))] ?? const {};
+
+    bool tuntas(HariJadwal h) =>
+        h.gerakan.isNotEmpty &&
+        jumlahSelesai(h, program, alat, centangPada(h.weekday)) == h.gerakan.length;
+
+    final hariIniJadwal = minggu[hariIni.weekday - 1];
+    final selesaiHariIni =
+        jumlahSelesai(hariIniJadwal, program, alat, centangPada(hariIni.weekday));
+    final hariLatihan = minggu.where((h) => h.jenis == JenisHari.latihan).length;
+    final hariBergerak = minggu.where((h) => h.gerakan.isNotEmpty).toList();
+    final hariTuntas = hariBergerak.where(tuntas).length;
+
+    final dibuka = minggu[_hari - 1];
+
+    return Scaffold(
+      body: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          HeroHeader.sub(
+            title: 'Jadwal mingguan',
+            subtitle: tersimpan == null
+                ? 'Pilih program dan alat dulu'
+                : 'Hari ini ${hariIniJadwal.judul}  ·  ${program.label}, ${alat.label}',
+            color: _color,
+            leading: HeroIconButton(
+              icon: Icons.arrow_back,
+              tooltip: 'Kembali',
+              onPressed: () => context.pop(),
+            ),
+            stats: [
+              HeroStatData(
+                icon: Icons.calendar_view_week_outlined,
+                value: '$hariLatihan×',
+                label: 'Latihan',
+              ),
+              HeroStatData(
+                icon: Icons.today_outlined,
+                value: hariIniJadwal.gerakan.isEmpty
+                    ? 'Libur'
+                    : '$selesaiHariIni/${hariIniJadwal.gerakan.length}',
+                label: 'Hari ini',
+              ),
+              HeroStatData(
+                icon: Icons.check_circle_outline,
+                value: '$hariTuntas/${hariBergerak.length}',
+                label: 'Tuntas',
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.md,
+              AppSpacing.lg,
+              AppSpacing.md,
+              AppSpacing.xl,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SectionHeader(title: 'Program'),
+                _Pemilih<ProgramJadwal>(
+                  nilai: ProgramJadwal.values,
+                  terpilih: program,
+                  label: (p) => p.label,
+                  onPilih: (p) => _ganti(tersimpan, program: p),
+                ),
+                const SizedBox(height: 6),
+                _Keterangan(program.keterangan),
+                const SizedBox(height: AppSpacing.md),
+
+                const SectionHeader(title: 'Alat'),
+                _Pemilih<AlatJadwal>(
+                  nilai: AlatJadwal.values,
+                  terpilih: alat,
+                  label: (a) => a.label,
+                  onPilih: (a) => _ganti(tersimpan, alat: a),
+                ),
+                const SizedBox(height: 6),
+                _Keterangan(alat.keterangan),
+
+                if (tersimpan == null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  FilledButton.icon(
+                    onPressed: () => ref
+                        .read(pilihanJadwalProvider.notifier)
+                        .pilih(PilihanJadwal(program: program, alat: alat)),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: _color,
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
+                    icon: const Icon(Icons.playlist_add_check),
+                    label: const Text('Pakai jadwal ini'),
+                  ),
+                ],
+                const SizedBox(height: AppSpacing.lg),
+
+                const SectionHeader(title: 'Minggu ini'),
+                _StripMinggu(
+                  minggu: minggu,
+                  senin: senin,
+                  hariIni: hariIni.weekday,
+                  dibuka: _hari,
+                  tuntas: tuntas,
+                  onPilih: (w) => setState(() => _hari = w),
+                ),
+                const SizedBox(height: AppSpacing.md),
+
+                _KartuHari(
+                  hari: dibuka,
+                  tanggal: tanggalKe(dibuka.weekday),
+                  program: program,
+                  alat: alat,
+                  centang: centangPada(dibuka.weekday),
+                  bisaDicentang: tersimpan != null &&
+                      !tanggalKe(dibuka.weekday).isAfter(hariIni),
+                  belumDipilih: tersimpan == null,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  'Centang di sini tersimpan di HP ini sebagai penanda harian. '
+                  'Untuk mencatat beban dan rep, pakai tombol Workout seperti '
+                  'biasa supaya Riwayat dan saran naik beban ikut terisi.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.4,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Ganti program atau alat. Sebelum ada pilihan tersimpan, cuma pratinjau.
+  /// Setelahnya, langsung disimpan.
+  void _ganti(PilihanJadwal? tersimpan, {ProgramJadwal? program, AlatJadwal? alat}) {
+    if (tersimpan == null) {
+      setState(() {
+        _programDraf = program ?? _programDraf;
+        _alatDraf = alat ?? _alatDraf;
+      });
+      return;
+    }
+    ref
+        .read(pilihanJadwalProvider.notifier)
+        .pilih(tersimpan.copyWith(program: program, alat: alat));
+  }
+}
+
+class _Pemilih<T> extends StatelessWidget {
+  const _Pemilih({
+    required this.nilai,
+    required this.terpilih,
+    required this.label,
+    required this.onPilih,
+  });
+
+  final List<T> nilai;
+  final T terpilih;
+  final String Function(T) label;
+  final ValueChanged<T> onPilih;
+
+  @override
+  Widget build(BuildContext context) {
+    return SegmentedButton<T>(
+      segments: [
+        for (final v in nilai) ButtonSegment(value: v, label: Text(label(v))),
+      ],
+      selected: {terpilih},
+      onSelectionChanged: (v) => onPilih(v.first),
+      showSelectedIcon: false,
+    );
+  }
+}
+
+class _Keterangan extends StatelessWidget {
+  const _Keterangan(this.teks);
+
+  final String teks;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        teks,
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// Tujuh kotak hari. Titik di bawah tanggal berarti semua gerakan hari itu
+/// sudah dicentang.
+class _StripMinggu extends StatelessWidget {
+  const _StripMinggu({
+    required this.minggu,
+    required this.senin,
+    required this.hariIni,
+    required this.dibuka,
+    required this.tuntas,
+    required this.onPilih,
+  });
+
+  final List<HariJadwal> minggu;
+  final DateTime senin;
+  final int hariIni;
+  final int dibuka;
+  final bool Function(HariJadwal) tuntas;
+  final ValueChanged<int> onPilih;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    return Row(
+      children: [
+        for (final h in minggu) ...[
+          if (h.weekday > 1) const SizedBox(width: 6),
+          Expanded(
+            child: InkWell(
+              onTap: () => onPilih(h.weekday),
+              borderRadius: BorderRadius.circular(AppTheme.radius),
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: dibuka == h.weekday
+                      ? _color.withValues(alpha: 0.12)
+                      : colorScheme.surfaceContainerHighest.withValues(alpha: 0.4),
+                  borderRadius: BorderRadius.circular(AppTheme.radius),
+                  border: Border.all(
+                    color: dibuka == h.weekday
+                        ? _color
+                        : hariIni == h.weekday
+                            ? _color.withValues(alpha: 0.5)
+                            : colorScheme.outlineVariant,
+                    width: dibuka == h.weekday ? 1.5 : 1,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      h.namaHariPendek,
+                      style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${senin.add(Duration(days: h.weekday - 1)).day}',
+                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: tuntas(h) ? _color : Colors.transparent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _KartuHari extends ConsumerWidget {
+  const _KartuHari({
+    required this.hari,
+    required this.tanggal,
+    required this.program,
+    required this.alat,
+    required this.centang,
+    required this.bisaDicentang,
+    required this.belumDipilih,
+  });
+
+  final HariJadwal hari;
+  final DateTime tanggal;
+  final ProgramJadwal program;
+  final AlatJadwal alat;
+  final Set<String> centang;
+  final bool bisaDicentang;
+  final bool belumDipilih;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final kunci = [for (final g in hari.gerakan) kunciGerakan(program, alat, g.nama)];
+    final selesai = jumlahSelesai(hari, program, alat, centang);
+    final semuaSelesai = kunci.isNotEmpty && selesai == kunci.length;
+    final controller = ref.read(centangJadwalProvider.notifier);
+
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        hari.judul,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                          color: _color,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${hari.namaHari}, ${_tanggalPendek.format(tanggal)}',
+                        style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                if (kunci.isNotEmpty)
+                  Text(
+                    '$selesai/${kunci.length}',
+                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.sm),
+
+            if (hari.gerakan.isEmpty)
+              Text(
+                'Libur penuh. Badan tumbuh waktu istirahat, jadi tidur cukup '
+                'dan makan sesuai target.',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              )
+            else ...[
+              for (var i = 0; i < hari.gerakan.length; i++)
+                CheckboxListTile(
+                  value: centang.contains(kunci[i]),
+                  onChanged: bisaDicentang
+                      ? (v) => controller.ubah(tanggal, kunci[i], v ?? false)
+                      : null,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: _color,
+                  title: Text(
+                    hari.gerakan[i].nama,
+                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  ),
+                  subtitle: Text(hari.gerakan[i].takaran),
+                ),
+              const SizedBox(height: AppSpacing.sm),
+              if (bisaDicentang)
+                OutlinedButton.icon(
+                  onPressed: () => controller.tandaiSemua(tanggal, kunci, !semuaSelesai),
+                  style: OutlinedButton.styleFrom(foregroundColor: _color),
+                  icon: Icon(semuaSelesai ? Icons.undo : Icons.done_all),
+                  label: Text(semuaSelesai ? 'Batalkan semua' : 'Tandai selesai semua'),
+                )
+              else
+                Text(
+                  belumDipilih
+                      ? 'Simpan pilihanmu dulu untuk mulai mencentang.'
+                      : 'Belum sampai harinya. Centangnya terbuka di hari itu.',
+                  style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
