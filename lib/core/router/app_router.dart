@@ -220,6 +220,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       prefillReps: int.tryParse(query['reps'] ?? ''),
                       // ?tanggal=2026-10-04: mencatat latihan yang terlupa.
                       tanggalAwal: DateTime.tryParse(query['tanggal'] ?? ''),
+                      // ?daftar=[...]: semua gerakan satu hari dari Jadwal
+                      // mingguan.
+                      prefillDaftar: PrefillLatihan.decode(query['daftar']),
                     );
                   },
                 ),

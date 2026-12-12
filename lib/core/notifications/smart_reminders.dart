@@ -16,6 +16,7 @@ import '../../features/academic/data/models/task.dart';
 import '../../features/academic/domain/schedule_conflict.dart' show menitDariJam;
 import '../../features/document/domain/document.dart';
 import '../../features/finance/domain/finance_stats.dart';
+import '../../features/program/domain/jadwal_mingguan.dart';
 import '../../features/routine/domain/berkala.dart';
 import '../../features/vehicle/domain/vehicle.dart';
 
@@ -92,6 +93,10 @@ const int kJamRekap = 19 * 60;
 /// Payload notifikasi yang membuka sebuah halaman saat diketuk.
 const String kAwalanRute = 'rute:';
 const String kPayloadRekap = '$kAwalanRute/profile/wrapped';
+const String kPayloadJadwalWorkout = '$kAwalanRute/workout/jadwal';
+
+/// Pengingat jadwal workout dipasang untuk seminggu ke depan, satu per hari.
+const int kHorizonJadwalWorkoutHari = 7;
 
 /// Angka minggu berjalan (Senin sampai sekarang) untuk notifikasi rekap.
 @immutable
@@ -155,7 +160,8 @@ enum ReminderKind {
   kendaraan('Servis & pajak kendaraan', Icons.two_wheeler),
   catatMakan('Catat makan', Icons.restaurant_outlined),
   berkala('Rutinitas berkala', Icons.event_repeat_outlined),
-  rekapMingguan('Rekap mingguan', Icons.auto_awesome_outlined);
+  rekapMingguan('Rekap mingguan', Icons.auto_awesome_outlined),
+  jadwalWorkout('Jadwal workout', Icons.fitness_center_outlined);
 
   const ReminderKind(this.label, this.icon);
 
@@ -177,6 +183,7 @@ class NotificationSettings {
       ReminderKind.kendaraan,
       ReminderKind.berkala,
       ReminderKind.rekapMingguan,
+      ReminderKind.jadwalWorkout,
     },
     this.menitSebelumKelas = kMenitSebelumKelasDefault,
     this.tepatWaktu = false,
@@ -281,6 +288,7 @@ class ReminderInput {
     this.istirahatHariIni = false,
     this.pernahCatatMakan = false,
     this.sudahCatatMakanHariIni = false,
+    this.jadwalWorkout,
   });
 
   final List<AcademicTask> tasks;
@@ -310,6 +318,29 @@ class ReminderInput {
   final bool pernahCatatMakan;
 
   final bool sudahCatatMakanHariIni;
+
+  /// Null kalau jadwal mingguan belum dipilih atau jam pengingatnya mati.
+  final PengingatJadwalWorkout? jadwalWorkout;
+}
+
+/// Bahan pengingat jadwal workout: jam yang dipilih di halaman Jadwal
+/// mingguan, isi tujuh harinya, dan tanggal yang semua gerakannya sudah
+/// dicentang (yang itu tidak perlu ditegur lagi).
+@immutable
+class PengingatJadwalWorkout {
+  const PengingatJadwalWorkout({
+    required this.menit,
+    required this.minggu,
+    this.tanggalTuntas = const {},
+  });
+
+  final int menit;
+
+  /// Tujuh hari, Senin sampai Minggu.
+  final List<HariJadwal> minggu;
+
+  /// Kunci tanggal (yyyy-MM-dd).
+  final Set<String> tanggalTuntas;
 }
 
 DateTime _hari(DateTime date) => DateTime(date.year, date.month, date.day);
@@ -362,10 +393,52 @@ List<PlannedReminder> planReminders({
     if (settings.nyala(ReminderKind.catatMakan)) ..._catatMakanReminders(data, now),
     if (settings.nyala(ReminderKind.berkala)) ..._berkalaReminders(data, settings, now),
     if (settings.nyala(ReminderKind.rekapMingguan)) _rekapReminder(data, now),
+    if (settings.nyala(ReminderKind.jadwalWorkout)) ..._jadwalWorkoutReminders(data, now),
   ]..sort((a, b) => a.waktu.compareTo(b.waktu));
 
   return hasil.length > kMaxReminders ? hasil.sublist(0, kMaxReminders) : hasil;
 }
+
+/// Satu pengingat per hari selama seminggu ke depan, di jam yang dipilih,
+/// berisi latihan hari itu.
+///
+/// Hari libur penuh tidak diberi pengingat, karena tidak ada yang perlu
+/// dikerjakan. Hari yang semua gerakannya sudah dicentang juga dilewati.
+List<PlannedReminder> jadwalWorkoutReminders(PengingatJadwalWorkout? jadwal, DateTime now) {
+  if (jadwal == null || jadwal.minggu.length != 7) return const [];
+  final hasil = <PlannedReminder>[];
+  final hariIni = _hari(now);
+  for (var offset = 0; offset < kHorizonJadwalWorkoutHari; offset++) {
+    final tanggal = DateTime(hariIni.year, hariIni.month, hariIni.day + offset);
+    final hari = jadwal.minggu[tanggal.weekday - 1];
+    if (hari.jenis == JenisHari.libur || hari.gerakan.isEmpty) continue;
+    if (jadwal.tanggalTuntas.contains(kunciTanggal(tanggal))) continue;
+
+    final waktu = _padaJam(tanggal, jadwal.menit);
+    if (!waktu.isAfter(now)) continue;
+
+    hasil.add(PlannedReminder(
+      kind: ReminderKind.jadwalWorkout,
+      waktu: waktu,
+      judul: hari.jenis == JenisHari.restAktif
+          ? 'Hari ini rest aktif'
+          : 'Hari ini latihan ${hari.judul}',
+      isi: _isiJadwalWorkout(hari),
+      payload: kPayloadJadwalWorkout,
+    ));
+  }
+  return hasil;
+}
+
+String _isiJadwalWorkout(HariJadwal hari) {
+  const tampil = 3;
+  final nama = hari.gerakan.take(tampil).map((g) => g.nama).join(', ');
+  final sisa = hari.gerakan.length - tampil;
+  return sisa > 0 ? '$nama, dan $sisa gerakan lagi' : nama;
+}
+
+List<PlannedReminder> _jadwalWorkoutReminders(ReminderInput data, DateTime now) =>
+    jadwalWorkoutReminders(data.jadwalWorkout, now);
 
 /// Satu notifikasi rekap di Minggu malam berikutnya.
 ///

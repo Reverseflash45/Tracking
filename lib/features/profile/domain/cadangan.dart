@@ -57,11 +57,18 @@ const Map<String, String> kTabelCadangan = {
   'routines': 'day_of_week',
   'periodic_routines': 'id',
   'periodic_routine_logs': 'id',
+  'jadwal_mingguan_pilihan': 'user_id',
+  'jadwal_mingguan_centang': 'tanggal',
 };
 
 /// Tabel yang barisnya diidentifikasi oleh `user_id` sendiri (satu baris per
 /// akun), bukan oleh kolom `id`.
-const Set<String> _tabelPerAkun = {'body_profiles', 'finance_settings', 'workout_programs'};
+const Set<String> _tabelPerAkun = {
+  'body_profiles',
+  'finance_settings',
+  'workout_programs',
+  'jadwal_mingguan_pilihan',
+};
 
 /// Isi berkas cadangan yang sudah diperiksa dan siap ditulis ke database.
 class RencanaPulihkan {
@@ -192,5 +199,7 @@ String labelTabel(String tabel) => switch (tabel) {
       'routines' => 'Rutinitas',
       'periodic_routines' => 'Rutinitas berkala',
       'periodic_routine_logs' => 'Riwayat rutinitas berkala',
+      'jadwal_mingguan_pilihan' => 'Pilihan jadwal mingguan',
+      'jadwal_mingguan_centang' => 'Centang jadwal mingguan',
       _ => tabel,
     };

@@ -13,6 +13,8 @@ import '../../features/finance/domain/transaction.dart';
 import '../../features/vehicle/data/vehicle_repository.dart';
 import '../../features/vehicle/domain/vehicle.dart';
 import '../../features/nutrition/data/nutrition_repository.dart';
+import '../../features/program/data/jadwal_mingguan_store.dart';
+import '../../features/program/domain/jadwal_mingguan.dart';
 import '../../features/routine/data/berkala_repository.dart';
 import '../../features/run/data/run_repository.dart';
 import '../../features/sleep/data/sleep_repository.dart';
@@ -95,6 +97,10 @@ final reminderSyncProvider = Provider<void>((ref) {
     istirahatHariIni: restDays.any((day) => _tanggalSama(day.restOn, now)),
     pernahCatatMakan: foods.any((food) => food.loggedOn.isAfter(batasKebiasaan)),
     sudahCatatMakanHariIni: foods.any((food) => _tanggalSama(food.loggedOn, now)),
+    jadwalWorkout: bahanPengingatJadwal(
+      ref.watch(pilihanJadwalProvider).value,
+      ref.watch(centangJadwalProvider).value ?? const {},
+    ),
   );
 
   unawaited(
@@ -133,4 +139,29 @@ RingkasanMinggu ringkasMinggu({
     tugasSelesai: tasks.where((t) => t.completedAt != null && mingguIni(t.completedAt!)).length,
     berkalaTerlewat: berkala.where((b) => b.jatuhTempo.isBefore(hariIni)).length,
   );
+}
+
+/// Bahan pengingat jadwal workout dari pilihan dan centang. Null kalau belum
+/// memilih jadwal atau jam pengingatnya mati.
+PengingatJadwalWorkout? bahanPengingatJadwal(
+  PilihanJadwal? pilihan,
+  Map<String, Set<String>> centang,
+) {
+  final menit = pilihan?.menitPengingat;
+  if (pilihan == null || menit == null) return null;
+  final minggu = jadwalMinggu(pilihan.program, pilihan.alat);
+
+  // Tanggal tuntas cukup dicek untuk centang yang ada: tanggal tanpa centang
+  // jelas belum tuntas.
+  final tuntas = <String>{};
+  for (final e in centang.entries) {
+    final tanggal = DateTime.tryParse(e.key);
+    if (tanggal == null) continue;
+    final hari = minggu[tanggal.weekday - 1];
+    if (hari.gerakan.isNotEmpty &&
+        jumlahSelesai(hari, pilihan.program, pilihan.alat, e.value) == hari.gerakan.length) {
+      tuntas.add(e.key);
+    }
+  }
+  return PengingatJadwalWorkout(menit: menit, minggu: minggu, tanggalTuntas: tuntas);
 }

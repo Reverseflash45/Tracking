@@ -726,5 +726,6 @@ class _NotificationSettingsCard extends ConsumerWidget {
     ReminderKind.catatMakan => 'Jam 20.30, kalau belum ada catatan makan',
     ReminderKind.berkala => 'H-1 dan hari-H, diulang sampai ditandai selesai',
     ReminderKind.rekapMingguan => 'Minggu jam 19.00: latihan, tidur, dan pengeluaran',
+    ReminderKind.jadwalWorkout => 'Tiap hari latihan, jamnya diatur di Jadwal mingguan',
   };
 }

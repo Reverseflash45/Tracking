@@ -27,6 +27,7 @@ const Set<ReminderKind> kDefaultReminderKinds = {
   ReminderKind.kendaraan,
   ReminderKind.berkala,
   ReminderKind.rekapMingguan,
+  ReminderKind.jadwalWorkout,
 };
 
 /// Jenis yang ditambahkan setelah sebagian user sudah menyimpan pilihannya.
@@ -35,6 +36,9 @@ const Set<ReminderKind> kDefaultReminderKinds = {
 /// dimatikan, tetap mati.
 const Map<ReminderKind, String> _jenisBaru = {
   ReminderKind.rekapMingguan: 'jenis_rekap_mingguan_ditawarkan',
+  // Tidak berbunyi apa-apa sampai jamnya dipilih di halaman Jadwal mingguan,
+  // jadi aman dinyalakan untuk semua orang.
+  ReminderKind.jadwalWorkout: 'jenis_jadwal_workout_ditawarkan',
 };
 
 class NotificationSettingsController extends Notifier<NotificationSettings> {
