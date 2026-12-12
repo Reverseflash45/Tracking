@@ -368,22 +368,28 @@ class PilihanJadwalController extends AsyncNotifier<PilihanJadwal?> {
     final store = ref.read(jadwalMingguanStoreProvider);
     final remote = ref.read(jadwalMingguanRemoteProvider);
     final lokal = await store.bacaPilihan(userId);
-    final kirimDulu = lokal != null &&
-        (await store.pilihanKotor(userId) || !await store.pilihanSudahTersinkron(userId));
 
-    if (kirimDulu) {
-      if (await _cobaServer(() => remote.simpanPilihan(userId, lokal))) {
+    Future<void> kirim(PilihanJadwal pilihan) async {
+      if (await _cobaServer(() => remote.simpanPilihan(userId, pilihan))) {
         await store.tandaiPilihanKotor(userId, false);
         await store.tandaiPilihanTersinkron(userId);
       }
-      return;
     }
+
+    if (lokal != null && await store.pilihanKotor(userId)) return kirim(lokal);
 
     PilihanJadwal? server;
     if (!await _cobaServer(() async => server = await remote.ambilPilihan(userId))) return;
-    await store.tandaiPilihanTersinkron(userId);
     final dariServer = server;
-    if (dariServer == null || dariServer == lokal || !_masihAkun(userId)) return;
+    if (dariServer == null) {
+      // Server masih kosong: pilihan dari versi lama naik sekali. Kalau server
+      // sudah punya isi, isi server yang dipakai supaya pilihan baru dari HP
+      // lain tidak tertimpa.
+      if (lokal != null && !await store.pilihanSudahTersinkron(userId)) await kirim(lokal);
+      return;
+    }
+    await store.tandaiPilihanTersinkron(userId);
+    if (dariServer == lokal || !_masihAkun(userId)) return;
     await store.simpanPilihan(userId, dariServer);
     if (_masihAkun(userId)) state = AsyncData(dariServer);
   }

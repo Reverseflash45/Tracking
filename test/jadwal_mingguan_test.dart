@@ -362,6 +362,21 @@ void main() {
       expect(c.read(pilihanJadwalProvider).value?.alat, AlatJadwal.gym);
     });
 
+    test('pilihan dari HP lain di server tidak tertimpa pilihan lama', () async {
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_tersinkron_u1': true,
+        'jadwal_mingguan_pilihan_u1': 'cowok|gym',
+      });
+      final remote = _RemotePalsu()
+        ..pilihan = const PilihanJadwal(program: ProgramJadwal.cewek, alat: AlatJadwal.dumbbell);
+      final c = wadah(remote: remote);
+      await c.read(pilihanJadwalProvider.future);
+      await tunggu();
+
+      expect(remote.pilihan?.program, ProgramJadwal.cewek);
+      expect(c.read(pilihanJadwalProvider).value?.program, ProgramJadwal.cewek);
+    });
+
     test('centang yang diubah selagi kiriman berjalan tidak hilang', () async {
       final tanggal = DateTime.now();
       final hariIni = kunciTanggal(tanggal);
