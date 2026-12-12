@@ -25,6 +25,9 @@ masuk.
 - Catat sesi gym per gerakan dan set, dengan template dan program latihan.
 - Saran *progressive overload* dari riwayat, grafik progres per gerakan, dan
   panduan latihan per kelompok otot yang tetap terbuka tanpa internet.
+- Jadwal mingguan (cowok atau cewek, tanpa alat, dumbbell, atau gym) dengan
+  centang yang tersinkron ke akun, pengingat harian di jam pilihan, rekor dan
+  saran naik beban per gerakan, serta review mingguan dari AI.
 - Hitung repetisi squat, push-up, dan bicep curl lewat kamera (ML Kit Pose
   Detection).
 - Lari dengan GPS: rute di peta, pace, dan kartu hasil untuk dibagikan.
@@ -49,8 +52,8 @@ masuk.
   olahraga, misalnya seberapa awal tugas diselesaikan sebelum tenggat. Pola
   baru ditampilkan kalau tiap kelompok punya cukup banyak pekan.
 - Pencarian global dan tanya data dengan bahasa bebas.
-- Widget layar utama (rutinitas dan catat cepat), kunci app dengan sidik jari
-  atau PIN, cadangan otomatis mingguan, dan rekap mingguan lewat notifikasi.
+- Widget layar utama (rutinitas, workout hari ini, dan catat cepat), kunci
+  app dengan sidik jari atau PIN, cadangan otomatis mingguan, dan rekap mingguan lewat notifikasi.
 
 ## Keputusan teknis
 
@@ -72,11 +75,11 @@ lib/
                OCR, kunci app, cek pembaruan, pelapor error
   features/    satu folder per fitur (29), masing-masing data/ domain/ presentation/
 supabase/
-  migrations/  29 migrasi SQL beserta kebijakan RLS
+  migrations/  30 migrasi SQL beserta kebijakan RLS
   functions/   baca-krs, foto-makanan, tanya (Deno)
 scripts/       isi_demo.py (isi akun demo), make_icons.py
 rilis/         catatan rilis per versi
-test/          1.059 unit test dan widget test
+test/          1.100 unit test dan widget test
 ```
 
 Stack: Flutter, Riverpod, go_router, Supabase, fl_chart, flutter_map, ML Kit

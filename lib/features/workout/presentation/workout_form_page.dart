@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,6 +23,39 @@ import 'template_sheets.dart';
 import 'workout_providers.dart';
 
 const _workoutColor = AppColors.workout;
+
+/// Satu baris yang diisi dari luar form, mis. dari Jadwal mingguan.
+class PrefillLatihan {
+  const PrefillLatihan({required this.nama, required this.tipe, this.sets});
+
+  final String nama;
+  final ExerciseType tipe;
+  final int? sets;
+
+  /// Diteruskan lewat query `?daftar=` di rute /workout/new.
+  static String encode(List<PrefillLatihan> daftar) => jsonEncode([
+        for (final p in daftar) {'n': p.nama, 't': p.tipe.dbValue, if (p.sets != null) 's': p.sets},
+      ]);
+
+  /// Isi yang rusak cukup dianggap kosong; form tetap terbuka seperti biasa.
+  static List<PrefillLatihan> decode(String? teks) {
+    if (teks == null || teks.isEmpty) return const [];
+    try {
+      return [
+        for (final item in jsonDecode(teks) as List)
+          if (item is Map && item['n'] is String && (item['n'] as String).trim().isNotEmpty)
+            PrefillLatihan(
+              nama: (item['n'] as String).trim(),
+              tipe: ExerciseType.fromDb(item['t'] as String?),
+              sets: item['s'] is int ? item['s'] as int : null,
+            ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+}
+
 final _dateFormat = DateFormat('EEEE, d MMMM y', 'id_ID');
 
 class _ExerciseRowControllers {
@@ -157,7 +192,13 @@ class WorkoutFormPage extends ConsumerStatefulWidget {
     this.prefillSets,
     this.prefillReps,
     this.tanggalAwal,
+    this.prefillDaftar = const [],
   });
+
+  /// Beberapa latihan sekaligus, mis. semua gerakan hari ini dari Jadwal
+  /// mingguan. Beban dan rep sengaja kosong: yang diisi cuma yang betul-betul
+  /// dikerjakan, saran naik beban muncul di tiap baris.
+  final List<PrefillLatihan> prefillDaftar;
 
   /// Tanggal sesi baru, untuk mencatat latihan yang terlupa di hari yang sudah
   /// lewat (dibuka dari strip "7 hari terakhir"). Null berarti hari ini.
@@ -211,6 +252,7 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
       if (session != null) _prefill(session);
     }
     _prefillFromGuided();
+    _prefillFromDaftar();
     _loadDefaultRest();
   }
 
@@ -234,6 +276,25 @@ class _WorkoutFormPageState extends ConsumerState<WorkoutFormPage> {
 
     final reps = widget.prefillReps;
     if (reps != null && reps > 0) row.repsController.text = '$reps';
+  }
+
+  void _prefillFromDaftar() {
+    if (widget.prefillDaftar.isEmpty || _sourceSessionId != null) return;
+    for (final row in _rows) {
+      row.dispose();
+    }
+    _rows
+      ..clear()
+      ..addAll([
+        for (final p in widget.prefillDaftar)
+          _ExerciseRowControllers()
+            ..nameController.text = p.nama
+            ..type = p.tipe
+            ..setsController.text = p.sets == null || !p.tipe.pakaiRep && p.tipe != ExerciseType.isometrik
+                ? ''
+                : '${p.sets}',
+      ]);
+    if (_rows.isEmpty) _rows.add(_ExerciseRowControllers());
   }
 
   Future<void> _loadDefaultRest() async {

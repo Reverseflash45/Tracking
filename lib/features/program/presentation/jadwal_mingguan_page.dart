@@ -3,21 +3,31 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
+import '../../../core/notifications/notification_settings_controller.dart';
+import '../../../core/notifications/smart_reminders.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/hero_header.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../workout/data/models/workout_session.dart';
+import '../../workout/domain/progressive_overload.dart';
+import '../../workout/presentation/overload_suggestion_view.dart';
+import '../../workout/presentation/workout_form_page.dart';
+import '../../workout/presentation/workout_providers.dart';
 import '../data/jadwal_mingguan_store.dart';
+import '../domain/catatan_gerakan.dart';
 import '../domain/jadwal_mingguan.dart';
+import 'review_ai_sheet.dart';
 
 const _color = AppColors.workout;
 final _tanggalPendek = DateFormat('d MMM', 'id_ID');
 
 /// Jadwal latihan dengan hari yang tetap, Senin sampai Minggu.
 ///
-/// Halaman ini cuma jawaban untuk "hari ini latihan apa". Centangnya penanda
-/// harian, bukan catatan latihan. Beban dan rep tetap dicatat lewat tombol
-/// Workout supaya Riwayat, streak, dan saran naik beban ikut terisi.
+/// Halaman ini jawaban untuk "hari ini latihan apa". Centangnya penanda
+/// harian. Beban dan rep dicatat sebagai sesi Workout biasa lewat tombol
+/// "Catat beban dan rep", supaya Riwayat, streak, rekor, dan saran naik beban
+/// ikut terisi dari sumber yang sama.
 class JadwalMingguanPage extends ConsumerStatefulWidget {
   const JadwalMingguanPage({super.key});
 
@@ -154,6 +164,11 @@ class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
                 const SizedBox(height: 6),
                 _Keterangan(alat.keterangan),
 
+                if (tersimpan != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  _KartuPengingat(pilihan: tersimpan),
+                ],
+
                 if (tersimpan == null) ...[
                   const SizedBox(height: AppSpacing.md),
                   FilledButton.icon(
@@ -194,11 +209,23 @@ class _JadwalMingguanPageState extends ConsumerState<JadwalMingguanPage> {
                       !tanggalKe(dibuka.weekday).isAfter(hariIni),
                   belumDipilih: tersimpan == null,
                 ),
+                if (tersimpan != null) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  OutlinedButton.icon(
+                    onPressed: () => bukaReviewAi(context, tersimpan),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: _color,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                    ),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    label: const Text('Review mingguan AI'),
+                  ),
+                ],
                 const SizedBox(height: AppSpacing.md),
                 Text(
-                  'Centang di sini tersimpan di HP ini sebagai penanda harian. '
-                  'Untuk mencatat beban dan rep, pakai tombol Workout seperti '
-                  'biasa supaya Riwayat dan saran naik beban ikut terisi.',
+                  'Centang ikut tersimpan di akunmu, jadi aman kalau ganti HP. '
+                  'Beban dan rep dicatat sebagai sesi Workout, jadi Riwayat, '
+                  'rekor, dan saran naik beban ikut terisi.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 11,
@@ -392,6 +419,7 @@ class _KartuHari extends ConsumerWidget {
     final selesai = jumlahSelesai(hari, program, alat, centang);
     final semuaSelesai = kunci.isNotEmpty && selesai == kunci.length;
     final controller = ref.read(centangJadwalProvider.notifier);
+    final sesi = ref.watch(workoutSessionsProvider).value ?? const <WorkoutSession>[];
 
     return Card(
       clipBehavior: Clip.antiAlias,
@@ -459,9 +487,37 @@ class _KartuHari extends ConsumerWidget {
                     hari.gerakan[i].nama,
                     style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
                   ),
-                  subtitle: Text(hari.gerakan[i].takaran),
+                  subtitle: _SubjudulGerakan(
+                    takaran: hari.gerakan[i].takaran,
+                    catatan: catatanGerakan(hari.gerakan[i].nama, sesi),
+                    saran: suggestOverload(hari.gerakan[i].nama, sesi),
+                  ),
                 ),
               const SizedBox(height: AppSpacing.sm),
+              if (bisaDicentang && hari.jenis == JenisHari.latihan) ...[
+                FilledButton.icon(
+                  onPressed: () => context.push(
+                    Uri(
+                      path: '/workout/new',
+                      queryParameters: {
+                        'tanggal': kunciTanggal(tanggal),
+                        'daftar': PrefillLatihan.encode([
+                          for (final g in hari.gerakan)
+                            PrefillLatihan(
+                              nama: g.nama,
+                              tipe: tebakTipe(g, alat),
+                              sets: setDariTakaran(g.takaran),
+                            ),
+                        ]),
+                      },
+                    ).toString(),
+                  ),
+                  style: FilledButton.styleFrom(backgroundColor: _color),
+                  icon: const Icon(Icons.edit_note),
+                  label: const Text('Catat beban dan rep'),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               if (bisaDicentang)
                 OutlinedButton.icon(
                   onPressed: () => simpanAtauKabari(
@@ -485,4 +541,152 @@ class _KartuHari extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Takaran dari jadwal, lalu catatan terakhir, rekor, dan target berikutnya
+/// kalau gerakan ini pernah dicatat lewat Workout.
+class _SubjudulGerakan extends StatelessWidget {
+  const _SubjudulGerakan({required this.takaran, required this.catatan, required this.saran});
+
+  final String takaran;
+  final CatatanGerakan? catatan;
+  final OverloadSuggestion? saran;
+
+  @override
+  Widget build(BuildContext context) {
+    final redup = Theme.of(context).colorScheme.onSurfaceVariant;
+    final c = catatan;
+    final s = saran;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(takaran),
+        if (c != null) ...[
+          const SizedBox(height: 2),
+          Wrap(
+            spacing: 6,
+            runSpacing: 2,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(
+                'Terakhir ${labelCatatan(c.terakhir)}',
+                style: TextStyle(fontSize: 11, color: redup),
+              ),
+              if (c.rekorBaru)
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                  decoration: BoxDecoration(
+                    color: _color.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: const Text(
+                    'Rekor baru',
+                    style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: _color),
+                  ),
+                )
+              else
+                Text(
+                  'Rekor ${labelCatatan(c.rekor)}',
+                  style: TextStyle(fontSize: 11, color: redup),
+                ),
+            ],
+          ),
+        ],
+        if (s != null) ...[
+          const SizedBox(height: 2),
+          Row(
+            children: [
+              Icon(adviceIcon(s.advice), size: 13, color: _color),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '${adviceLabel(s.advice)}: ${s.targetLabel}',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: _color,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// Jam pengingat harian. Notifikasinya berisi latihan hari itu dan tidak
+/// muncul di hari libur penuh atau hari yang semua gerakannya sudah dicentang.
+class _KartuPengingat extends ConsumerWidget {
+  const _KartuPengingat({required this.pilihan});
+
+  final PilihanJadwal pilihan;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final menit = pilihan.menitPengingat;
+    final settings = ref.watch(notificationSettingsProvider);
+    final nyala = menit != null && settings.nyala(ReminderKind.jadwalWorkout);
+    final redup = Theme.of(context).colorScheme.onSurfaceVariant;
+
+    String jam(int m) =>
+        '${(m ~/ 60).toString().padLeft(2, '0')}.${(m % 60).toString().padLeft(2, '0')}';
+
+    return Card(
+      child: ListTile(
+        leading: Icon(
+          nyala ? Icons.notifications_active_outlined : Icons.notifications_none,
+          color: _color,
+        ),
+        title: const Text('Pengingat harian', style: TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text(
+          menit == null
+              ? 'Mati. Ketuk untuk pilih jam.'
+              : nyala
+                  ? 'Tiap jam ${jam(menit)}, isinya latihan hari itu'
+                  : 'Jam ${jam(menit)}, tapi notifikasi app sedang mati',
+          style: TextStyle(fontSize: 12, color: redup),
+        ),
+        trailing: Switch(
+          value: nyala,
+          activeThumbColor: _color,
+          onChanged: (v) => v ? _pilihJam(context, ref) : _matikan(context, ref),
+        ),
+        onTap: () => _pilihJam(context, ref),
+      ),
+    );
+  }
+
+  Future<void> _pilihJam(BuildContext context, WidgetRef ref) async {
+    final awal = pilihan.menitPengingat ?? 18 * 60;
+    final dipilih = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: awal ~/ 60, minute: awal % 60),
+      helpText: 'Jam pengingat latihan',
+    );
+    if (dipilih == null || !context.mounted) return;
+
+    final messenger = ScaffoldMessenger.of(context);
+    final settings = ref.read(notificationSettingsProvider.notifier);
+    if (!ref.read(notificationSettingsProvider).aktif && !await settings.setAktif(true)) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Izin notifikasi ditolak, jadi pengingatnya tidak bisa muncul.')),
+      );
+      return;
+    }
+    if (!ref.read(notificationSettingsProvider).jenisAktif.contains(ReminderKind.jadwalWorkout)) {
+      await settings.setJenis(ReminderKind.jadwalWorkout, true);
+    }
+    if (!context.mounted) return;
+    await simpanAtauKabari(
+      context,
+      ref
+          .read(pilihanJadwalProvider.notifier)
+          .aturPengingat(dipilih.hour * 60 + dipilih.minute),
+    );
+  }
+
+  Future<void> _matikan(BuildContext context, WidgetRef ref) =>
+      simpanAtauKabari(context, ref.read(pilihanJadwalProvider.notifier).aturPengingat(null));
 }

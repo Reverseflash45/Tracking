@@ -45,6 +45,8 @@ String _channelDescription(ReminderKind kind) => switch (kind) {
       ReminderKind.catatMakan => 'Pengingat mencatat makanan di penghujung hari',
       ReminderKind.berkala =>
         'Pengingat rutinitas tiap beberapa hari, diulang sampai ditandai selesai',
+      ReminderKind.jadwalWorkout =>
+        'Latihan hari ini dari Jadwal mingguan, di jam yang kamu pilih',
       ReminderKind.rekapMingguan =>
         'Ringkasan latihan, tidur, dan pengeluaran tiap Minggu malam',
     };
