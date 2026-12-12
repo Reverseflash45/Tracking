@@ -7,6 +7,7 @@ import 'core/security/kunci_app.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/nutrition/data/catat_cepat_widget.dart';
+import 'features/program/data/workout_widget_sync.dart';
 import 'features/routine/data/rutinitas_widget_sync.dart';
 
 class App extends ConsumerWidget {
@@ -22,6 +23,7 @@ class App extends ConsumerWidget {
     // Begitu juga isi widget layar utama.
     ref.watch(rutinitasWidgetSyncProvider);
     ref.watch(catatCepatWidgetSyncProvider);
+    ref.watch(workoutWidgetSyncProvider);
 
     return MaterialApp.router(
       title: 'Produktivitas Mahasiswa',

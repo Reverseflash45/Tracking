@@ -1,5 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'dart:convert';
+
 import 'package:tracking/core/notifications/smart_reminders.dart';
+import 'package:tracking/features/program/data/jadwal_mingguan_store.dart';
+import 'package:tracking/features/program/data/workout_widget_sync.dart';
 import 'package:tracking/features/program/domain/catatan_gerakan.dart';
 import 'package:tracking/features/program/domain/jadwal_mingguan.dart';
 import 'package:tracking/features/program/domain/review_mingguan.dart';
@@ -139,5 +143,27 @@ void main() {
     expect(teks, contains('1 dari ${hari.gerakan.length} gerakan dicentang'));
     expect(teks, contains(gerakan.nama));
     expect(teks, contains('40 kg'));
+  });
+
+  group('widget workout', () {
+    test('tanpa program terpilih isinya kosong', () {
+      expect(dataWidgetWorkout(pilihan: null, centang: const {}, now: DateTime(2026, 12, 14)), '{}');
+    });
+
+    test('jadwal tujuh hari dan nomor gerakan yang dicentang', () {
+      const pilihan = PilihanJadwal(program: ProgramJadwal.cowok, alat: AlatJadwal.gym);
+      final senin = minggu.first;
+      final data = jsonDecode(dataWidgetWorkout(
+        pilihan: pilihan,
+        centang: {
+          '2026-12-14': {kunciGerakan(ProgramJadwal.cowok, AlatJadwal.gym, senin.gerakan[1].nama)},
+          '2026-12-01': {kunciGerakan(ProgramJadwal.cowok, AlatJadwal.gym, senin.gerakan[0].nama)},
+        },
+        now: DateTime(2026, 12, 14, 7),
+      )) as Map<String, dynamic>;
+      expect((data['hari'] as Map).length, 7);
+      expect(data['hari']['1']['j'], senin.judul);
+      expect(data['c'], {'2026-12-14': [1]});
+    });
   });
 }
