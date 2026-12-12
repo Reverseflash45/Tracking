@@ -20,6 +20,51 @@ class _StoreMenolak extends JadwalMingguanStore {
       throw const GagalMenyimpanJadwal();
 }
 
+/// Server tiruan di memori. [mati] meniru tanpa sinyal atau tabel yang
+/// belum dibuat.
+class _RemotePalsu implements JadwalMingguanRemote {
+  bool mati = false;
+  PilihanJadwal? pilihan;
+  final centang = <String, Set<String>>{};
+  final dikirim = <String>[];
+
+  void _cek() {
+    if (mati) throw Exception('tanpa sinyal');
+  }
+
+  @override
+  Future<PilihanJadwal?> ambilPilihan(String userId) async {
+    _cek();
+    return pilihan;
+  }
+
+  @override
+  Future<void> simpanPilihan(String userId, PilihanJadwal p) async {
+    _cek();
+    pilihan = p;
+  }
+
+  @override
+  Future<Map<String, Set<String>>> ambilCentang(String userId, String sejak) async {
+    _cek();
+    return {
+      for (final e in centang.entries)
+        if (e.key.compareTo(sejak) >= 0) e.key: {...e.value},
+    };
+  }
+
+  @override
+  Future<void> gantiCentang(String userId, String tanggal, Set<String> kunci) async {
+    _cek();
+    dikirim.add(tanggal);
+    if (kunci.isEmpty) {
+      centang.remove(tanggal);
+    } else {
+      centang[tanggal] = {...kunci};
+    }
+  }
+}
+
 const _user = User(
   id: 'u1',
   appMetadata: {},
@@ -176,10 +221,14 @@ void main() {
   group('controller', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    ProviderContainer wadah({JadwalMingguanStore store = const JadwalMingguanStore()}) {
+    ProviderContainer wadah({
+      JadwalMingguanStore store = const JadwalMingguanStore(),
+      _RemotePalsu? remote,
+    }) {
       final c = ProviderContainer(overrides: [
         currentUserProvider.overrideWithValue(_user),
         jadwalMingguanStoreProvider.overrideWithValue(store),
+        jadwalMingguanRemoteProvider.overrideWithValue(remote ?? _RemotePalsu()),
       ]);
       addTearDown(c.dispose);
       return c;
@@ -221,6 +270,110 @@ void main() {
       // Langsung mengubah tanpa menunggu bacaan pertama selesai.
       await c.read(centangJadwalProvider.notifier).ubah(tanggal, 'baru', true);
       expect(c.read(centangJadwalProvider).value?[kunciTanggal(tanggal)], {'lama', 'baru'});
+    });
+
+    /// Tunggu antrean sinkron di belakang layar selesai.
+    Future<void> tunggu() async {
+      for (var i = 0; i < 20; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+    }
+
+    test('centang dari versi lama ikut naik ke server sekali', () async {
+      final hariIni = kunciTanggal(DateTime.now());
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_centang_u1': '{"$hariIni":["a","b"]}',
+        'jadwal_mingguan_pilihan_u1': 'cowok|gym',
+      });
+      final remote = _RemotePalsu();
+      final c = wadah(remote: remote);
+      await c.read(centangJadwalProvider.future);
+      await c.read(pilihanJadwalProvider.future);
+      await tunggu();
+
+      expect(remote.centang[hariIni], {'a', 'b'});
+      expect(remote.pilihan?.alat, AlatJadwal.gym);
+      expect(c.read(centangJadwalProvider).value?[hariIni], {'a', 'b'});
+    });
+
+    test('centang dari HP lain ikut muncul', () async {
+      final hariIni = kunciTanggal(DateTime.now());
+      SharedPreferences.setMockInitialValues({'jadwal_mingguan_tersinkron_u1': true});
+      final remote = _RemotePalsu()..centang[hariIni] = {'dari-hp-lain'};
+      final c = wadah(remote: remote);
+      await c.read(centangJadwalProvider.future);
+      await tunggu();
+
+      expect(c.read(centangJadwalProvider).value?[hariIni], {'dari-hp-lain'});
+    });
+
+    test('tanpa sinyal: centang tetap tersimpan dan dikirim nanti', () async {
+      final tanggal = DateTime.now();
+      final remote = _RemotePalsu()..mati = true;
+      final c = wadah(remote: remote);
+      await c.read(centangJadwalProvider.future);
+      await c.read(centangJadwalProvider.notifier).ubah(tanggal, 'x', true);
+      await tunggu();
+
+      expect(c.read(centangJadwalProvider).value?[kunciTanggal(tanggal)], {'x'});
+      expect(remote.centang, isEmpty);
+      expect(await const JadwalMingguanStore().bacaKotor('u1'), {kunciTanggal(tanggal)});
+
+      // Sinyal kembali: app dibuka lagi.
+      remote.mati = false;
+      final c2 = wadah(remote: remote);
+      await c2.read(centangJadwalProvider.future);
+      await tunggu();
+      expect(remote.centang[kunciTanggal(tanggal)], {'x'});
+      expect(await const JadwalMingguanStore().bacaKotor('u1'), isEmpty);
+    });
+
+    test('jam pengingat tersimpan dan bisa dimatikan', () async {
+      final remote = _RemotePalsu();
+      final c = wadah(remote: remote);
+      final n = c.read(pilihanJadwalProvider.notifier);
+      await n.pilih(const PilihanJadwal(program: ProgramJadwal.cowok, alat: AlatJadwal.gym));
+      await n.aturPengingat(18 * 60);
+      expect(c.read(pilihanJadwalProvider).value?.menitPengingat, 18 * 60);
+      expect(remote.pilihan?.menitPengingat, 18 * 60);
+      expect((await const JadwalMingguanStore().bacaPilihan('u1'))?.menitPengingat, 18 * 60);
+
+      await n.aturPengingat(null);
+      expect(c.read(pilihanJadwalProvider).value?.menitPengingat, isNull);
+      expect(c.read(pilihanJadwalProvider).value?.alat, AlatJadwal.gym);
+    });
+  });
+
+  group('gabung centang', () {
+    test('tanggal belum terkirim memakai isi HP, sisanya isi server', () {
+      final hasil = gabungCentang(
+        lokal: {
+          '2026-12-10': {'hp'},
+          '2026-12-11': {'hp-lama'},
+        },
+        server: {
+          '2026-12-10': {'server'},
+          '2026-12-11': {'server-baru'},
+          '2026-12-09': {'lain'},
+        },
+        kotor: {'2026-12-10'},
+      );
+      expect(hasil, {
+        '2026-12-10': {'hp'},
+        '2026-12-11': {'server-baru'},
+        '2026-12-09': {'lain'},
+      });
+    });
+
+    test('tanggal yang dikosongkan di HP tidak muncul lagi', () {
+      final hasil = gabungCentang(
+        lokal: {},
+        server: {
+          '2026-12-10': {'server'},
+        },
+        kotor: {'2026-12-10'},
+      );
+      expect(hasil, isEmpty);
     });
   });
 }
