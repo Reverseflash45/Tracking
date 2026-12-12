@@ -7,6 +7,8 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/hero_header.dart';
 import '../../../core/widgets/menu_list.dart';
 import '../../../core/widgets/section_header.dart';
+import '../../program/data/jadwal_mingguan_store.dart';
+import '../../program/domain/jadwal_mingguan.dart';
 import '../data/models/workout_session.dart';
 import '../data/rest_day_repository.dart';
 import 'rest_day_card.dart';
@@ -28,6 +30,8 @@ class WorkoutHomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final sessions = ref.watch(workoutSessionsProvider).value ?? const <WorkoutSession>[];
     final restDays = ref.watch(restDaysProvider).value ?? const <RestDay>[];
+    final jadwal = ref.watch(pilihanJadwalProvider).value;
+    final centangJadwal = ref.watch(centangJadwalProvider).value ?? const {};
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
@@ -98,6 +102,13 @@ class WorkoutHomePage extends ConsumerWidget {
                   ),
                   MenuList(
                     items: [
+                      MenuItemData(
+                        icon: Icons.calendar_view_week_outlined,
+                        label: 'Jadwal mingguan',
+                        rute: '/workout/jadwal',
+                        warna: AppColors.workout,
+                        keterangan: _keteranganJadwal(jadwal, centangJadwal),
+                      ),
                       MenuItemData(
                         icon: Icons.history,
                         label: 'Riwayat latihan',
@@ -204,6 +215,24 @@ class WorkoutHomePage extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Isi latihan hari ini langsung di keterangan baris, jadi tidak perlu membuka
+/// halamannya cuma untuk tahu hari ini Push atau libur.
+String _keteranganJadwal(PilihanJadwal? pilihan, Map<String, Set<String>> centang) {
+  if (pilihan == null) return 'Senin sampai Minggu, versi cowok dan cewek';
+
+  final sekarang = DateTime.now();
+  final hari = jadwalHari(pilihan.program, pilihan.alat, sekarang);
+  if (hari.gerakan.isEmpty) return 'Hari ini ${hari.judul}';
+
+  final selesai = jumlahSelesai(
+    hari,
+    pilihan.program,
+    pilihan.alat,
+    centang[kunciTanggal(sekarang)] ?? const {},
+  );
+  return 'Hari ini ${hari.judul}, $selesai dari ${hari.gerakan.length} selesai';
 }
 
 /// Jumlah catatan jadi keterangan baris, bukan kartu tersendiri. Angkanya
