@@ -67,6 +67,14 @@ class ExerciseEntry {
 
   final String? notes;
 
+  /// Dicatat tanpa satu angka pun, mis. disimpan dari centang jadwal mingguan.
+  bool get tanpaAngka =>
+      weightKg == null &&
+      sets == null &&
+      reps == null &&
+      durationMinutes == null &&
+      durationSeconds == null;
+
   /// Total beban x set x rep, dipakai untuk grafik volume latihan.
   double get volume => (weightKg ?? 0) * (sets ?? 0) * (reps ?? 0);
 

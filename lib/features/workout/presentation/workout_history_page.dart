@@ -22,6 +22,7 @@ final _volumeFormat = NumberFormat.decimalPattern('id_ID');
 /// Ringkasan satu latihan menyesuaikan tipenya: beban punya kg, bodyweight
 /// hanya set x rep, isometrik dalam detik, cardio dalam menit.
 String _exerciseSummary(ExerciseEntry exercise) {
+  if (exercise.tanpaAngka) return 'Selesai, angka belum diisi';
   final setsReps = '${exercise.sets ?? 0}x${exercise.reps ?? 0}';
   return switch (exercise.type) {
     ExerciseType.cardio => '${exercise.durationMinutes ?? 0} menit',

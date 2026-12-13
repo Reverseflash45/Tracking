@@ -127,3 +127,31 @@ int? setDariTakaran(String takaran) {
   final cocok = RegExp(r'^\s*(\d+)\s*[×xX]').firstMatch(takaran);
   return cocok == null ? null : int.tryParse(cocok.group(1)!);
 }
+
+/// Tanggal itu sudah punya sesi Workout yang memuat salah satu gerakan dari
+/// jadwal hari itu. Dipakai supaya tawaran menyimpan ke catatan tidak muncul
+/// lagi untuk latihan yang sudah dicatat.
+bool hariSudahDicatat(HariJadwal hari, DateTime tanggal, List<WorkoutSession> sesi) {
+  final nama = {for (final g in hari.gerakan) g.nama.trim().toLowerCase()};
+  return sesi.any(
+    (s) =>
+        s.sessionDate.year == tanggal.year &&
+        s.sessionDate.month == tanggal.month &&
+        s.sessionDate.day == tanggal.day &&
+        s.exercises.any((e) => nama.contains(e.exerciseName.trim().toLowerCase())),
+  );
+}
+
+/// Isi sesi kalau latihan jadwal disimpan tanpa angka: nama dan tipenya
+/// saja. Beban, set, dan rep dibiarkan kosong, bukan dikarang dari takaran,
+/// jadi rekor dan saran naik beban tidak ikut terpengaruh.
+List<ExerciseEntry> entriTanpaAngka(HariJadwal hari, AlatJadwal alat) => [
+      for (final g in hari.gerakan)
+        ExerciseEntry(
+          id: '',
+          sessionId: '',
+          userId: '',
+          exerciseName: g.nama,
+          type: tebakTipe(g, alat),
+        ),
+    ];
