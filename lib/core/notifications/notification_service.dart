@@ -11,6 +11,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../features/routine/data/berkala_repository.dart' show barisLogBerkala;
 import '../../features/routine/domain/berkala.dart';
+import '../domain/antrean_terbaru.dart';
 import '../offline/pending_writes.dart';
 import 'smart_reminders.dart';
 
@@ -175,6 +176,10 @@ class NotificationService {
 
   bool _initialized = false;
 
+  late final _antreanPengingat = AntreanTerbaru<(List<PlannedReminder>, bool)>(
+    (isi) => _pasangPengingat(isi.$1, tepatWaktu: isi.$2),
+  );
+
   bool get supported => !kIsWeb;
 
   AndroidFlutterLocalNotificationsPlugin? get _android =>
@@ -261,11 +266,21 @@ class NotificationService {
   /// diam-diam turun ke mode biasa: memasang alarm presisi tanpa izin
   /// membuat plugin melempar, dan satu kegagalan itu akan membatalkan
   /// seluruh pengingat lain.
+  ///
+  /// Panggilan yang datang beruntun dijalankan bergantian, dan hanya rencana
+  /// terakhir yang dipasang, supaya rencana lama tidak menimpa yang baru.
   Future<void> syncReminders(
     List<PlannedReminder> reminders, {
     bool tepatWaktu = false,
   }) async {
     if (!supported) return;
+    await _antreanPengingat.tambah((reminders, tepatWaktu));
+  }
+
+  Future<void> _pasangPengingat(
+    List<PlannedReminder> reminders, {
+    required bool tepatWaktu,
+  }) async {
     await init();
 
     await _plugin.cancelAll();

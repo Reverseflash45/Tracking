@@ -280,6 +280,18 @@ void main() {
       expect(c.read(centangJadwalProvider).value, isEmpty);
     });
 
+    test('tanggal ditandai belum terkirim sebelum centangnya disimpan', () async {
+      final c = wadah(store: const _StoreMenolak());
+      await c.read(centangJadwalProvider.future);
+      final tanggal = DateTime(2026, 12, 12);
+
+      await expectLater(
+        c.read(centangJadwalProvider.notifier).ubah(tanggal, 'x', true),
+        throwsA(isA<GagalMenyimpanJadwal>()),
+      );
+      expect(await const JadwalMingguanStore().bacaKotor('u1'), {kunciTanggal(tanggal)});
+    });
+
     test('centang yang tersimpan sebelum dibaca tidak tertimpa', () async {
       final tanggal = DateTime.now();
       SharedPreferences.setMockInitialValues({

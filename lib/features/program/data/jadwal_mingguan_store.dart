@@ -526,8 +526,11 @@ class CentangJadwalController extends AsyncNotifier<Map<String, Set<String>>> {
       ubahan(isi);
 
       final baru = rapikanCentang({...lama, kunciHari: isi}, DateTime.now());
-      await store.simpanCentang(user.id, baru);
+      // Tanda belum terkirim disimpan dulu. Kalau app mati di antara dua
+      // tulisan ini, paling banyak tanggal itu dikirim ulang, bukan centang
+      // barunya ditimpa isi server.
       await store.simpanKotor(user.id, {...await store.bacaKotor(user.id), kunciHari});
+      await store.simpanCentang(user.id, baru);
       state = AsyncData(baru);
     });
 

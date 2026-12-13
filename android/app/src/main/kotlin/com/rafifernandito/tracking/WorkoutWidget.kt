@@ -1,7 +1,11 @@
 package com.rafifernandito.tracking
 
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
 import android.view.View
@@ -10,13 +14,15 @@ import es.antonborri.home_widget.HomeWidgetLaunchIntent
 import es.antonborri.home_widget.HomeWidgetProvider
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.ZoneId
 
 /**
  * Widget layar utama: latihan hari ini dari Jadwal mingguan.
  *
  * App mengirim jadwal tujuh hari plus gerakan yang sudah dicentang per tanggal.
- * Hari yang tampil dipilih di sini dari tanggal HP, jadi tetap benar lewat
- * tengah malam walau app belum dibuka.
+ * Hari yang tampil dipilih di sini dari tanggal HP. Setiap kali digambar,
+ * widget memasang alarm untuk menggambar ulang sesaat lewat tengah malam,
+ * jadi hari yang tampil langsung ganti walau app belum dibuka.
  */
 class WorkoutWidget : HomeWidgetProvider() {
 
@@ -45,6 +51,39 @@ class WorkoutWidget : HomeWidgetProvider() {
             )
             appWidgetManager.updateAppWidget(id, views)
         }
+        jadwalkanTengahMalam(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        context.getSystemService(AlarmManager::class.java)?.cancel(intentGambarUlang(context))
+    }
+
+    private fun jadwalkanTengahMalam(context: Context) {
+        val alarm = context.getSystemService(AlarmManager::class.java) ?: return
+        val besok = LocalDate.now()
+            .plusDays(1)
+            .atStartOfDay(ZoneId.systemDefault())
+            .plusMinutes(1)
+            .toInstant()
+            .toEpochMilli()
+        // RTC tanpa wakeup: kalau layar mati, cukup digambar saat HP bangun.
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC, besok, intentGambarUlang(context))
+    }
+
+    private fun intentGambarUlang(context: Context): PendingIntent {
+        val ids = AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(ComponentName(context, WorkoutWidget::class.java))
+        val intent = Intent(context, WorkoutWidget::class.java).apply {
+            action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
+            putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
+        }
+        return PendingIntent.getBroadcast(
+            context,
+            KODE_TENGAH_MALAM,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun isi(views: RemoteViews, data: JSONObject?) {
@@ -94,6 +133,8 @@ class WorkoutWidget : HomeWidgetProvider() {
         private const val KUNCI_DATA = "workout_widget"
 
         private const val MAKS_BARIS = 5
+
+        private const val KODE_TENGAH_MALAM = 7301
 
         private val NAMA_HARI = arrayOf("Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu")
 

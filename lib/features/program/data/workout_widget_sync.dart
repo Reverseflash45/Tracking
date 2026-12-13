@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:home_widget/home_widget.dart';
 
+import '../../../core/domain/antrean_terbaru.dart';
 import '../domain/jadwal_mingguan.dart';
 import 'jadwal_mingguan_store.dart';
 
@@ -64,7 +65,7 @@ final workoutWidgetSyncProvider = Provider<void>((ref) {
   // Selama masih dimuat jangan dikirim, supaya widget tidak sempat kosong.
   if (!pilihan.hasValue || !centang.hasValue) return;
 
-  unawaited(_kirim(dataWidgetWorkout(
+  unawaited(_antreanWidget.tambah(dataWidgetWorkout(
     pilihan: pilihan.value,
     centang: centang.value ?? const {},
     now: DateTime.now(),
@@ -72,6 +73,10 @@ final workoutWidgetSyncProvider = Provider<void>((ref) {
 });
 
 String? _terakhirDikirim;
+
+// Kiriman diantrekan supaya kiriman lama tidak selesai belakangan dan
+// mengembalikan progres yang sudah usang ke widget.
+final _antreanWidget = AntreanTerbaru<String>(_kirim);
 
 Future<void> _kirim(String data) async {
   if (data == _terakhirDikirim) return;
