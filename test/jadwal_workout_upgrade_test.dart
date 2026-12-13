@@ -145,6 +145,42 @@ void main() {
     expect(teks, contains('40 kg'));
   });
 
+  test('review mingguan tidak memuat gerakan yang terakhir dilakukan lebih dari 4 minggu lalu', () {
+    final gerakan = minggu.first.gerakan;
+    final teks = konteksReviewMingguan(
+      program: ProgramJadwal.cowok,
+      alat: AlatJadwal.gym,
+      centang: const {},
+      sesi: [
+        _sesi('lama', DateTime(2026, 9, 1), [_beban(gerakan[0].nama, 30, 8)]),
+        _sesi('baru', DateTime(2026, 12, 10), [_beban(gerakan[1].nama, 20, 10)]),
+      ],
+      now: DateTime(2026, 12, 15, 9),
+    );
+    expect(teks, isNot(contains('- ${gerakan[0].nama}:')));
+    expect(teks, contains('- ${gerakan[1].nama}:'));
+  });
+
+  test('review mingguan: sesi tanpa angka tetap dihitung, sesi tanggal depan tidak', () {
+    final gerakan = minggu.first.gerakan;
+    final teks = konteksReviewMingguan(
+      program: ProgramJadwal.cowok,
+      alat: AlatJadwal.gym,
+      centang: const {},
+      sesi: [
+        _sesi('lama', DateTime(2026, 9, 1), [_beban(gerakan[0].nama, 30, 8)]),
+        _sesi('tanpa-angka', DateTime(2026, 12, 10), [
+          ExerciseEntry(id: 'x', sessionId: 's', userId: 'u', exerciseName: gerakan[0].nama),
+        ]),
+        _sesi('lama2', DateTime(2026, 9, 1), [_beban(gerakan[1].nama, 20, 10)]),
+        _sesi('depan', DateTime(2026, 12, 20), [_beban(gerakan[1].nama, 25, 10)]),
+      ],
+      now: DateTime(2026, 12, 15, 9),
+    );
+    expect(teks, contains('- ${gerakan[0].nama}:'));
+    expect(teks, isNot(contains('- ${gerakan[1].nama}:')));
+  });
+
   group('widget workout', () {
     test('tanpa program terpilih isinya kosong', () {
       expect(dataWidgetWorkout(pilihan: null, centang: const {}, now: DateTime(2026, 12, 14)), '{}');

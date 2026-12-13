@@ -1,7 +1,8 @@
 /// Bahan untuk review mingguan AI dari Jadwal mingguan.
 ///
 /// Yang dikirim cuma ringkasan: jadwal minggu ini, mana yang sudah dicentang,
-/// dan angka latihan 4 minggu terakhir untuk gerakan di jadwal. Tidak ada
+/// dan gerakan di jadwal yang dilakukan 4 minggu terakhir. Rekor dan saran
+/// naik beban gerakan itu tetap dihitung dari seluruh riwayat. Tidak ada
 /// catatan bebas, berat badan, atau data dari fitur lain.
 library;
 
@@ -49,14 +50,26 @@ String konteksReviewMingguan({
     }
   }
 
-  final batas = hariIni.subtract(const Duration(days: 28));
-  final terbaru = sesi.where((s) => !s.sessionDate.isBefore(batas)).toList();
+  final batas = DateTime(hariIni.year, hariIni.month, hariIni.day - 28);
+  final besok = DateTime(hariIni.year, hariIni.month, hariIni.day + 1);
+  final terbaru = sesi
+      .where((s) => !s.sessionDate.isBefore(batas) && s.sessionDate.isBefore(besok))
+      .toList();
+  bool baruDilakukan(String nama) {
+    final target = nama.trim().toLowerCase();
+    return terbaru.any(
+      (s) => s.exercises.any((e) => e.exerciseName.trim().toLowerCase() == target),
+    );
+  }
   b
     ..writeln()
     ..writeln('Sesi Workout yang dicatat 4 minggu terakhir: ${terbaru.length}.');
 
   final baris = <String>[];
   for (final nama in namaGerakan) {
+    // Hanya gerakan yang dilakukan 4 minggu terakhir, tapi rekor dan saran
+    // tetap dihitung dari seluruh riwayat.
+    if (!baruDilakukan(nama)) continue;
     final c = catatanGerakan(nama, sesi);
     if (c == null) continue;
     final saran = suggestOverload(nama, sesi);

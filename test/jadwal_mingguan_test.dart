@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -62,6 +64,24 @@ class _RemotePalsu implements JadwalMingguanRemote {
     } else {
       centang[tanggal] = {...kunci};
     }
+  }
+}
+
+/// Kiriman centang pertama tertahan sampai [lepas] dipanggil, untuk meniru
+/// sinyal lambat saat pengguna masih mencentang.
+class _RemoteLambat extends _RemotePalsu {
+  final _pintu = Completer<void>();
+  var _pertama = true;
+
+  void lepas() => _pintu.complete();
+
+  @override
+  Future<void> gantiCentang(String userId, String tanggal, Set<String> kunci) async {
+    if (_pertama) {
+      _pertama = false;
+      await _pintu.future;
+    }
+    return super.gantiCentang(userId, tanggal, kunci);
   }
 }
 
@@ -325,6 +345,58 @@ void main() {
       await c2.read(centangJadwalProvider.future);
       await tunggu();
       expect(remote.centang[kunciTanggal(tanggal)], {'x'});
+      expect(await const JadwalMingguanStore().bacaKotor('u1'), isEmpty);
+    });
+
+    test('pilihan lama tetap naik walau centang sudah pernah sinkron', () async {
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_tersinkron_u1': true,
+        'jadwal_mingguan_pilihan_u1': 'cowok|gym',
+      });
+      final remote = _RemotePalsu();
+      final c = wadah(remote: remote);
+      await c.read(pilihanJadwalProvider.future);
+      await tunggu();
+
+      expect(remote.pilihan?.alat, AlatJadwal.gym);
+      expect(c.read(pilihanJadwalProvider).value?.alat, AlatJadwal.gym);
+    });
+
+    test('pilihan dari HP lain di server tidak tertimpa pilihan lama', () async {
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_tersinkron_u1': true,
+        'jadwal_mingguan_pilihan_u1': 'cowok|gym',
+      });
+      final remote = _RemotePalsu()
+        ..pilihan = const PilihanJadwal(program: ProgramJadwal.cewek, alat: AlatJadwal.dumbbell);
+      final c = wadah(remote: remote);
+      await c.read(pilihanJadwalProvider.future);
+      await tunggu();
+
+      expect(remote.pilihan?.program, ProgramJadwal.cewek);
+      expect(c.read(pilihanJadwalProvider).value?.program, ProgramJadwal.cewek);
+    });
+
+    test('centang yang diubah selagi kiriman berjalan tidak hilang', () async {
+      final tanggal = DateTime.now();
+      final hariIni = kunciTanggal(tanggal);
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_tersinkron_u1': true,
+        'jadwal_mingguan_centang_u1': '{"$hariIni":["a"]}',
+        'jadwal_mingguan_kotor_u1': [hariIni],
+      });
+      final remote = _RemoteLambat();
+      final c = wadah(remote: remote);
+      await c.read(centangJadwalProvider.future);
+      await tunggu();
+
+      // Kiriman "a" masih tertahan, lalu "b" dicentang.
+      await c.read(centangJadwalProvider.notifier).ubah(tanggal, 'b', true);
+      remote.lepas();
+      await tunggu();
+
+      expect(c.read(centangJadwalProvider).value?[hariIni], {'a', 'b'});
+      expect(remote.centang[hariIni], {'a', 'b'});
       expect(await const JadwalMingguanStore().bacaKotor('u1'), isEmpty);
     });
 

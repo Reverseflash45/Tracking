@@ -114,6 +114,8 @@ class JadwalMingguanStore {
   String _kunciKotor(String userId) => 'jadwal_mingguan_kotor_$userId';
   String _kunciPilihanKotor(String userId) => 'jadwal_mingguan_pilihan_kotor_$userId';
   String _kunciTersinkron(String userId) => 'jadwal_mingguan_tersinkron_$userId';
+  String _kunciPilihanTersinkron(String userId) =>
+      'jadwal_mingguan_pilihan_tersinkron_$userId';
 
   Future<PilihanJadwal?> bacaPilihan(String userId) async {
     final prefs = await SharedPreferences.getInstance();
@@ -201,6 +203,18 @@ class JadwalMingguanStore {
   Future<void> tandaiTersinkron(String userId) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(_kunciTersinkron(userId), true);
+  }
+
+  /// Penanda terpisah untuk pilihan program. Kalau ikut penanda centang,
+  /// pilihan lama di HP tidak pernah naik begitu centang selesai sinkron.
+  Future<bool> pilihanSudahTersinkron(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_kunciPilihanTersinkron(userId)) ?? false;
+  }
+
+  Future<void> tandaiPilihanTersinkron(String userId) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_kunciPilihanTersinkron(userId), true);
   }
 }
 
@@ -354,20 +368,28 @@ class PilihanJadwalController extends AsyncNotifier<PilihanJadwal?> {
     final store = ref.read(jadwalMingguanStoreProvider);
     final remote = ref.read(jadwalMingguanRemoteProvider);
     final lokal = await store.bacaPilihan(userId);
-    final kirimDulu = lokal != null &&
-        (await store.pilihanKotor(userId) || !await store.sudahTersinkron(userId));
 
-    if (kirimDulu) {
-      if (await _cobaServer(() => remote.simpanPilihan(userId, lokal))) {
+    Future<void> kirim(PilihanJadwal pilihan) async {
+      if (await _cobaServer(() => remote.simpanPilihan(userId, pilihan))) {
         await store.tandaiPilihanKotor(userId, false);
+        await store.tandaiPilihanTersinkron(userId);
       }
-      return;
     }
+
+    if (lokal != null && await store.pilihanKotor(userId)) return kirim(lokal);
 
     PilihanJadwal? server;
     if (!await _cobaServer(() async => server = await remote.ambilPilihan(userId))) return;
     final dariServer = server;
-    if (dariServer == null || dariServer == lokal || !_masihAkun(userId)) return;
+    if (dariServer == null) {
+      // Server masih kosong: pilihan dari versi lama naik sekali. Kalau server
+      // sudah punya isi, isi server yang dipakai supaya pilihan baru dari HP
+      // lain tidak tertimpa.
+      if (lokal != null && !await store.pilihanSudahTersinkron(userId)) await kirim(lokal);
+      return;
+    }
+    await store.tandaiPilihanTersinkron(userId);
+    if (dariServer == lokal || !_masihAkun(userId)) return;
     await store.simpanPilihan(userId, dariServer);
     if (_masihAkun(userId)) state = AsyncData(dariServer);
   }
@@ -446,19 +468,18 @@ class CentangJadwalController extends AsyncNotifier<Map<String, Set<String>>> {
       if (pertamaKali) ...lokal.keys,
     }..removeWhere((t) => t.compareTo(batas) < 0);
 
-    final terkirim = <String>{};
+    final terkirim = <String, Set<String>>{};
     for (final tanggal in kotor) {
-      final ok = await _cobaServer(
-        () => remote.gantiCentang(userId, tanggal, lokal[tanggal] ?? const {}),
-      );
-      if (ok) terkirim.add(tanggal);
+      final isi = lokal[tanggal] ?? const <String>{};
+      final ok = await _cobaServer(() => remote.gantiCentang(userId, tanggal, isi));
+      if (ok) terkirim[tanggal] = isi;
     }
-    final sisa = (await store.bacaKotor(userId))..removeAll(terkirim);
-    if (terkirim.length < kotor.length) {
-      await store.simpanKotor(userId, {...sisa, ...kotor.difference(terkirim)});
-      return;
-    }
-    await store.simpanKotor(userId, sisa);
+    await _lepasKotor(
+      userId,
+      terkirim,
+      gagal: kotor.difference(terkirim.keys.toSet()),
+    );
+    if (terkirim.length < kotor.length) return;
 
     Map<String, Set<String>> server = const {};
     if (!await _cobaServer(() async => server = await remote.ambilCentang(userId, batas))) {
@@ -516,9 +537,29 @@ class CentangJadwalController extends AsyncNotifier<Map<String, Set<String>>> {
       final remote = ref.read(jadwalMingguanRemoteProvider);
       final terbaru = (await store.bacaCentang(user.id))[kunciHari] ?? const <String>{};
       if (await _cobaServer(() => remote.gantiCentang(user.id, kunciHari, terbaru))) {
-        await store.simpanKotor(user.id, (await store.bacaKotor(user.id))..remove(kunciHari));
+        await _lepasKotor(user.id, {kunciHari: terbaru});
       }
     }));
+  }
+
+  /// Hapus tanda kotor hanya untuk tanggal yang isinya di HP masih sama
+  /// dengan yang barusan terkirim. Kalau sempat diubah lagi selama kiriman
+  /// berjalan, tanggal itu tetap kotor supaya tidak tertimpa isi server.
+  /// Jalan di antrean lokal agar tidak menyela ubahan yang sedang disimpan.
+  Future<void> _lepasKotor(
+    String userId,
+    Map<String, Set<String>> terkirim, {
+    Set<String> gagal = const {},
+  }) {
+    final store = ref.read(jadwalMingguanStoreProvider);
+    return _lokal.tambah(() async {
+      final sekarang = await store.bacaCentang(userId);
+      final kotor = {...await store.bacaKotor(userId), ...gagal};
+      terkirim.forEach((tanggal, isi) {
+        if (setEquals(sekarang[tanggal] ?? const <String>{}, isi)) kotor.remove(tanggal);
+      });
+      await store.simpanKotor(userId, kotor);
+    });
   }
 }
 
