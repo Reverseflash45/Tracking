@@ -54,6 +54,17 @@ class WorkoutWidget : HomeWidgetProvider() {
         jadwalkanTengahMalam(context)
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
+            // Alarm tengah malam dihitung dari zona waktu saat dipasang. Kalau
+            // zona atau jam HP diganti, gambar ulang supaya harinya benar dan
+            // alarmnya ikut dipasang ulang.
+            Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED ->
+                context.sendBroadcast(intentPembaruan(context))
+            else -> super.onReceive(context, intent)
+        }
+    }
+
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
         context.getSystemService(AlarmManager::class.java)?.cancel(intentGambarUlang(context))
@@ -71,20 +82,22 @@ class WorkoutWidget : HomeWidgetProvider() {
         alarm.setAndAllowWhileIdle(AlarmManager.RTC, besok, intentGambarUlang(context))
     }
 
-    private fun intentGambarUlang(context: Context): PendingIntent {
+    private fun intentPembaruan(context: Context): Intent {
         val ids = AppWidgetManager.getInstance(context)
             .getAppWidgetIds(ComponentName(context, WorkoutWidget::class.java))
-        val intent = Intent(context, WorkoutWidget::class.java).apply {
+        return Intent(context, WorkoutWidget::class.java).apply {
             action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
             putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, ids)
         }
-        return PendingIntent.getBroadcast(
+    }
+
+    private fun intentGambarUlang(context: Context): PendingIntent =
+        PendingIntent.getBroadcast(
             context,
             KODE_TENGAH_MALAM,
-            intent,
+            intentPembaruan(context),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
 
     private fun isi(views: RemoteViews, data: JSONObject?) {
         for (i in 0 until MAKS_BARIS) views.setViewVisibility(ID_BARIS[i], View.GONE)

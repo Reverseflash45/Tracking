@@ -22,6 +22,25 @@ class _StoreMenolak extends JadwalMingguanStore {
       throw const GagalMenyimpanJadwal();
 }
 
+/// Mencatat urutan tulisan ke HP.
+class _StorePencatat extends JadwalMingguanStore {
+  _StorePencatat();
+
+  final urutan = <String>[];
+
+  @override
+  Future<void> simpanKotor(String userId, Set<String> tanggal) async {
+    urutan.add('kotor');
+    await super.simpanKotor(userId, tanggal);
+  }
+
+  @override
+  Future<void> simpanCentang(String userId, Map<String, Set<String>> centang) async {
+    urutan.add('centang');
+    await super.simpanCentang(userId, centang);
+  }
+}
+
 /// Server tiruan di memori. [mati] meniru tanpa sinyal atau tabel yang
 /// belum dibuat.
 class _RemotePalsu implements JadwalMingguanRemote {
@@ -281,15 +300,26 @@ void main() {
     });
 
     test('tanggal ditandai belum terkirim sebelum centangnya disimpan', () async {
+      final store = _StorePencatat();
+      final c = wadah(store: store);
+      await c.read(centangJadwalProvider.future);
+
+      await c.read(centangJadwalProvider.notifier).ubah(DateTime(2026, 12, 12), 'x', true);
+      expect(store.urutan.take(2), ['kotor', 'centang']);
+    });
+
+    test('tanda belum terkirim dikembalikan kalau centang gagal disimpan', () async {
+      SharedPreferences.setMockInitialValues({
+        'jadwal_mingguan_kotor_u1': ['2026-12-10'],
+      });
       final c = wadah(store: const _StoreMenolak());
       await c.read(centangJadwalProvider.future);
-      final tanggal = DateTime(2026, 12, 12);
 
       await expectLater(
-        c.read(centangJadwalProvider.notifier).ubah(tanggal, 'x', true),
+        c.read(centangJadwalProvider.notifier).ubah(DateTime(2026, 12, 12), 'x', true),
         throwsA(isA<GagalMenyimpanJadwal>()),
       );
-      expect(await const JadwalMingguanStore().bacaKotor('u1'), {kunciTanggal(tanggal)});
+      expect(await const JadwalMingguanStore().bacaKotor('u1'), {'2026-12-10'});
     });
 
     test('centang yang tersimpan sebelum dibaca tidak tertimpa', () async {

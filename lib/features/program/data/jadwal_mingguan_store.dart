@@ -180,7 +180,8 @@ class JadwalMingguanStore {
 
   Future<void> simpanKotor(String userId, Set<String> tanggal) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_kunciKotor(userId), tanggal.toList()..sort());
+    final ok = await prefs.setStringList(_kunciKotor(userId), tanggal.toList()..sort());
+    if (!ok) throw const GagalMenyimpanJadwal();
   }
 
   Future<bool> pilihanKotor(String userId) async {
@@ -529,8 +530,19 @@ class CentangJadwalController extends AsyncNotifier<Map<String, Set<String>>> {
       // Tanda belum terkirim disimpan dulu. Kalau app mati di antara dua
       // tulisan ini, paling banyak tanggal itu dikirim ulang, bukan centang
       // barunya ditimpa isi server.
-      await store.simpanKotor(user.id, {...await store.bacaKotor(user.id), kunciHari});
-      await store.simpanCentang(user.id, baru);
+      final kotorLama = await store.bacaKotor(user.id);
+      await store.simpanKotor(user.id, {...kotorLama, kunciHari});
+      try {
+        await store.simpanCentang(user.id, baru);
+      } catch (_) {
+        // Centangnya gagal tersimpan, jadi tandanya dikembalikan. Kalau
+        // dibiarkan, sinkron berikutnya mengirim centang lama tanggal itu
+        // dan bisa menimpa yang lebih baru di server.
+        try {
+          await store.simpanKotor(user.id, kotorLama);
+        } catch (_) {}
+        rethrow;
+      }
       state = AsyncData(baru);
     });
 
