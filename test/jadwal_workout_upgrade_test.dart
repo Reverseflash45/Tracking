@@ -9,6 +9,7 @@ import 'package:tracking/features/program/domain/jadwal_mingguan.dart';
 import 'package:tracking/features/program/domain/review_mingguan.dart';
 import 'package:tracking/features/workout/data/models/exercise_entry.dart';
 import 'package:tracking/features/workout/data/models/workout_session.dart';
+import 'package:tracking/features/workout/domain/workout_export.dart';
 import 'package:tracking/features/workout/presentation/workout_form_page.dart';
 
 WorkoutSession _sesi(String id, DateTime tanggal, List<ExerciseEntry> gerakan) => WorkoutSession(
@@ -200,6 +201,38 @@ void main() {
       expect((data['hari'] as Map).length, 7);
       expect(data['hari']['1']['j'], senin.judul);
       expect(data['c'], {'2026-12-14': [1]});
+    });
+  });
+
+  group('simpan jadwal ke catatan Workout', () {
+    final hari = minggu.firstWhere((h) => h.jenis == JenisHari.latihan);
+    final tanggal = DateTime(2026, 12, 14);
+
+    test('hari dianggap sudah dicatat kalau ada gerakannya di tanggal itu', () {
+      final nama = hari.gerakan.first.nama.toUpperCase();
+      expect(hariSudahDicatat(hari, tanggal, [_sesi('a', tanggal, [_beban(nama, 40, 8)])]), isTrue);
+    });
+
+    test('sesi di tanggal lain atau berisi gerakan lain tidak dihitung', () {
+      final sesi = [
+        _sesi('a', DateTime(2026, 12, 13), [_beban(hari.gerakan.first.nama, 40, 8)]),
+        _sesi('b', tanggal, [_beban('Gerakan lain', 20, 10)]),
+      ];
+      expect(hariSudahDicatat(hari, tanggal, sesi), isFalse);
+    });
+
+    test('simpan tanpa angka hanya membawa nama dan tipe', () {
+      final entri = entriTanpaAngka(hari, AlatJadwal.gym);
+      expect(entri.map((e) => e.exerciseName), [for (final g in hari.gerakan) g.nama]);
+      for (final e in entri) {
+        expect([e.weightKg, e.sets, e.reps, e.durationMinutes, e.durationSeconds], everyElement(isNull));
+      }
+      expect(barisLatihan(entri.first), contains('angka belum diisi'));
+      // Entri kosong tidak boleh dianggap rekor.
+      expect(
+        catatanGerakan(hari.gerakan.first.nama, [_sesi('a', tanggal, entri)]),
+        isNull,
+      );
     });
   });
 }

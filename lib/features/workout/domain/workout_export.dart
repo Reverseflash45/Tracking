@@ -23,6 +23,7 @@ String _angka(num value) {
 String barisLatihan(ExerciseEntry e) {
   final set = e.sets ?? 0;
   final buffer = StringBuffer(e.exerciseName);
+  if (e.tanpaAngka) return '$buffer — selesai, angka belum diisi';
 
   switch (e.type) {
     case ExerciseType.beban:

@@ -4,12 +4,15 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/notifications/notification_settings_controller.dart';
+import '../../../core/supabase/supabase_client_provider.dart';
 import '../../../core/notifications/smart_reminders.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/hero_header.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../workout/data/models/workout_session.dart';
+import '../../workout/data/rest_day_repository.dart';
+import '../../workout/data/workout_repository.dart';
 import '../../workout/domain/progressive_overload.dart';
 import '../../workout/presentation/overload_suggestion_view.dart';
 import '../../workout/presentation/workout_form_page.dart';
@@ -474,9 +477,10 @@ class _KartuHari extends ConsumerWidget {
                 CheckboxListTile(
                   value: centang.contains(kunci[i]),
                   onChanged: bisaDicentang
-                      ? (v) => simpanAtauKabari(
+                      ? (v) => _simpanLaluTawarkan(
                             context,
                             controller.ubah(tanggal, kunci[i], v ?? false),
+                            sebelumnyaSemua: semuaSelesai,
                           )
                       : null,
                   contentPadding: EdgeInsets.zero,
@@ -496,22 +500,7 @@ class _KartuHari extends ConsumerWidget {
               const SizedBox(height: AppSpacing.sm),
               if (bisaDicentang && hari.jenis == JenisHari.latihan) ...[
                 FilledButton.icon(
-                  onPressed: () => context.push(
-                    Uri(
-                      path: '/workout/new',
-                      queryParameters: {
-                        'tanggal': kunciTanggal(tanggal),
-                        'daftar': PrefillLatihan.encode([
-                          for (final g in hari.gerakan)
-                            PrefillLatihan(
-                              nama: g.nama,
-                              tipe: tebakTipe(g, alat),
-                              sets: setDariTakaran(g.takaran),
-                            ),
-                        ]),
-                      },
-                    ).toString(),
-                  ),
+                  onPressed: () => context.push(_ruteCatat()),
                   style: FilledButton.styleFrom(backgroundColor: _color),
                   icon: const Icon(Icons.edit_note),
                   label: const Text('Catat beban dan rep'),
@@ -520,9 +509,10 @@ class _KartuHari extends ConsumerWidget {
               ],
               if (bisaDicentang)
                 OutlinedButton.icon(
-                  onPressed: () => simpanAtauKabari(
+                  onPressed: () => _simpanLaluTawarkan(
                     context,
                     controller.tandaiSemua(tanggal, kunci, !semuaSelesai),
+                    sebelumnyaSemua: semuaSelesai,
                   ),
                   style: OutlinedButton.styleFrom(foregroundColor: _color),
                   icon: Icon(semuaSelesai ? Icons.undo : Icons.done_all),
@@ -536,6 +526,156 @@ class _KartuHari extends ConsumerWidget {
                   style: TextStyle(fontSize: 12, color: colorScheme.onSurfaceVariant),
                 ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Form Workout yang sudah terisi gerakan hari ini.
+  String _ruteCatat() => Uri(
+        path: '/workout/new',
+        queryParameters: {
+          'tanggal': kunciTanggal(tanggal),
+          'daftar': PrefillLatihan.encode([
+            for (final g in hari.gerakan)
+              PrefillLatihan(
+                nama: g.nama,
+                tipe: tebakTipe(g, alat),
+                sets: setDariTakaran(g.takaran),
+              ),
+          ]),
+        },
+      ).toString();
+
+  /// Simpan centang. Kalau centang itu membuat semua gerakan hari latihan
+  /// selesai dan hari itu belum dicatat di Workout, tawarkan untuk
+  /// menyimpannya ke catatan, karena centang saja tidak mengisi streak,
+  /// Riwayat, maupun rekor.
+  Future<void> _simpanLaluTawarkan(
+    BuildContext context,
+    Future<void> simpan, {
+    required bool sebelumnyaSemua,
+  }) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await simpan;
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text('Gagal menyimpan: $e')));
+      return;
+    }
+
+    final kunciHari = kunciTanggal(tanggal);
+    if (sebelumnyaSemua || hari.jenis != JenisHari.latihan || hari.gerakan.isEmpty) return;
+    if (_sudahDitawarkan.contains(kunciHari) || !context.mounted) return;
+    final centangBaru = container.read(centangJadwalProvider).value?[kunciHari] ?? const <String>{};
+    if (jumlahSelesai(hari, program, alat, centangBaru) != hari.gerakan.length) return;
+    final sesi = container.read(workoutSessionsProvider).value;
+    // Daftar sesi belum terbaca berarti belum bisa dipastikan hari ini
+    // belum dicatat. Lebih baik tidak menawarkan daripada membuat dobel.
+    if (sesi == null || hariSudahDicatat(hari, tanggal, sesi)) return;
+
+    _sudahDitawarkan.add(kunciHari);
+    final pilihan = await showModalBottomSheet<_SimpanKeCatatan>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => _TawaranCatatan(judul: hari.judul),
+    );
+    if (pilihan == null || !context.mounted) return;
+
+    switch (pilihan) {
+      case _SimpanKeCatatan.isiAngka:
+        await context.push(_ruteCatat());
+      case _SimpanKeCatatan.tanpaAngka:
+        await _simpanTanpaAngka(container, messenger);
+    }
+  }
+
+  Future<void> _simpanTanpaAngka(
+    ProviderContainer container,
+    ScaffoldMessengerState messenger,
+  ) async {
+    final userId = container.read(currentUserProvider)?.id;
+    if (userId == null) return;
+    try {
+      await container.read(workoutRepositoryProvider).addSession(
+            userId: userId,
+            sessionDate: tanggal,
+            notes: 'Dari jadwal mingguan: ${hari.judul}',
+            exercises: entriTanpaAngka(hari, alat),
+          );
+    } catch (e) {
+      _sudahDitawarkan.remove(kunciTanggal(tanggal));
+      messenger.showSnackBar(SnackBar(content: Text('Gagal menyimpan ke catatan: $e')));
+      return;
+    }
+    // Sama seperti form Workout: tanda istirahat otomatis di hari itu dibuang
+    // karena yang terjadi ternyata latihan.
+    try {
+      await container
+          .read(restDayRepositoryProvider)
+          .hapusIstirahatOtomatis(userId: userId, date: tanggal);
+      container.invalidate(restDaysProvider);
+    } catch (_) {}
+    container.invalidate(workoutSessionsProvider);
+    messenger.showSnackBar(
+      const SnackBar(content: Text('Tersimpan di catatan Workout. Angkanya bisa diisi nanti dari Riwayat.')),
+    );
+  }
+}
+
+
+/// Tanggal yang sudah ditawari selama app terbuka, supaya membatalkan lalu
+/// mencentang lagi tidak memunculkan tawaran yang sama berulang kali.
+final _sudahDitawarkan = <String>{};
+
+enum _SimpanKeCatatan { isiAngka, tanpaAngka }
+
+class _TawaranCatatan extends StatelessWidget {
+  const _TawaranCatatan({required this.judul});
+
+  final String judul;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(AppSpacing.lg, 0, AppSpacing.lg, AppSpacing.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '$judul hari ini beres',
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 17),
+            ),
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Centang belum masuk catatan Workout. Simpan sekarang supaya streak '
+              'dan Riwayat ikut terisi. Kalau beban dan repnya diisi, rekor dan '
+              'saran naik beban juga jalan.',
+              style: TextStyle(fontSize: 13, height: 1.45, color: colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.md),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).pop(_SimpanKeCatatan.isiAngka),
+              style: FilledButton.styleFrom(backgroundColor: _color),
+              icon: const Icon(Icons.edit_note),
+              label: const Text('Isi beban dan rep'),
+            ),
+            const SizedBox(height: AppSpacing.sm),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).pop(_SimpanKeCatatan.tanpaAngka),
+              style: OutlinedButton.styleFrom(foregroundColor: _color),
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: const Text('Simpan tanpa angka'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Nanti aja'),
+            ),
           ],
         ),
       ),

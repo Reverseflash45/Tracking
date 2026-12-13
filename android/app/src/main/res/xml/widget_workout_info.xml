@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Diperbarui tiap 3 jam supaya hari yang tampil ikut ganti lewat tengah
-     malam walau app tidak dibuka. -->
+<!-- Ganti hari di tengah malam diurus alarm di WorkoutWidget. Pembaruan
+     tiap 3 jam ini cadangan kalau alarmnya hilang, misalnya setelah HP
+     dinyalakan ulang. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:minWidth="250dp"
     android:minHeight="110dp"
