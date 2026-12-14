@@ -13,6 +13,7 @@ import '../data/rest_day_repository.dart';
 import '../data/workout_repository.dart';
 import '../domain/history_filter.dart';
 import 'export_workout_sheet.dart';
+import 'review_sesi_sheet.dart';
 import 'workout_providers.dart';
 
 final _weekDayFormat = DateFormat('EEEE', 'id_ID');
@@ -543,9 +544,14 @@ class _SessionCard extends ConsumerWidget {
                   AppSpacing.sm,
                   0,
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
                   children: [
+                    TextButton.icon(
+                      onPressed: () => bukaReviewSesi(context, session),
+                      icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                      label: const Text('Review AI'),
+                    ),
                     TextButton.icon(
                       onPressed: () async {
                         await context.push('/workout/new?from=${session.id}');
